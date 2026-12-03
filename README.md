@@ -157,6 +157,14 @@ copy .env.example .env
 # edit .env and fill in GROQ_API_KEY, and optionally CEREBRAS_API_KEY, TAVILY_API_KEY
 ```
 
+**Voice (optional):** CLAY speaks with a local Piper voice. Download the model once (with the venv active):
+
+```bash
+python -m piper.download_voices id_ID-news_tts-medium --data-dir models --download-dir models
+```
+
+If that command cannot find the voice, download `id_ID-news_tts-medium.onnx` and `.onnx.json` manually from [Hugging Face](https://huggingface.co/rhasspy/piper-voices/tree/main/id/id_ID/news_tts/medium) and put both files in the `models/` folder. Without the model, chat still works and only text-to-speech is unavailable.
+
 Run it by double-clicking `JALANKAN_CLAY.bat`, or:
 
 ```bash
@@ -215,7 +223,7 @@ All settings live in `.env`. See `.env.example` for the full list. The most usef
 
 ## Author
 
-**Nabiel** — AI developer. Feel free to open an issue or reach out through my GitHub profile.
+**Nabiel** — AI & web developer. Feel free to open an issue or reach out through my GitHub profile.
 
 ---
 
