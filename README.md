@@ -31,17 +31,17 @@ It runs entirely on my own machine. The only external calls are to LLM and searc
 
 ```mermaid
 flowchart LR
-    U[Browser UI] -->|/api/chat| W[Flask: web.py]
-    W --> F[Face ID gate<br/>face_auth.py]
-    W --> B[Brain: think()<br/>brain.py]
-    B --> M[Memory context<br/>retrieval + decision]
-    B --> T[Tools<br/>search, read, calculate]
-    B --> P[Project mode<br/>sandboxed folder]
-    B --> L{{LLM providers}}
-    L --> G[Groq gpt-oss-120b]
-    L -.fallback.-> C[Cerebras / Gemini / Mistral]
-    B --> ML[Post-response learning<br/>memory lifecycle]
-    W --> S[Scheduler<br/>notifications]
+    U["Browser UI"] -->|"/api/chat"| W["Flask: web.py"]
+    W --> F["Face ID gate<br/>face_auth.py"]
+    W --> B["Brain: think()<br/>brain.py"]
+    B --> M["Memory context<br/>retrieval + decision"]
+    B --> T["Tools<br/>search, read, calculate"]
+    B --> P["Project mode<br/>sandboxed folder"]
+    B --> L{{"LLM providers"}}
+    L --> G["Groq gpt-oss-120b"]
+    L -. fallback .-> C["Cerebras / Gemini / Mistral"]
+    B --> ML["Post-response learning<br/>memory lifecycle"]
+    W --> S["Scheduler<br/>notifications"]
 ```
 
 **Request flow**
