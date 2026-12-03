@@ -1,0 +1,2122 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ 'Daftarkan Wajah' if mode == 'enroll' else 'Buka CLAY' }} - CLAY AI</title>
+<link rel="icon" href="{{ url_for('static', filename='logo.png') }}">
+<style>
+  :root {
+    --bg:       #02040c;
+    --panel:    #060a18;
+    --text:     #e8f1ff;
+    --text-dim: #8a9bbd;
+    --cyan:     #22d3ee;
+    --blue:     #3b82f6;
+    --violet:   #8b5cf6;
+    --magenta:  #d946ef;
+    --ok:       #34d399;
+    --bad:      #f87171;
+    --gradient: linear-gradient(100deg, #22d3ee 0%, #3b82f6 35%, #8b5cf6 68%, #d946ef 100%);
+    --edge:     linear-gradient(135deg, #22d3ee 0%, #3b82f6 45%, #8b5cf6 100%);
+    --cut: 18px;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    min-height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  body {
+    min-height: 100vh;
+    overflow-x: hidden;
+    background-image:
+      radial-gradient(ellipse at 50% 108%, rgba(59,130,246,0.30), transparent 55%),
+      radial-gradient(circle at 0% 0%, rgba(34,211,238,0.10), transparent 40%),
+      radial-gradient(circle at 100% 20%, rgba(139,92,246,0.14), transparent 42%),
+      linear-gradient(rgba(59,130,246,0.06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(59,130,246,0.06) 1px, transparent 1px);
+    background-size: auto, auto, auto, 46px 46px, 46px 46px;
+  }
+
+  .stage {
+    position: relative;
+    width: 100%;
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 18px 20px 26px;
+    text-align: center;
+  }
+
+  /* ---------- Kepala halaman ---------- */
+  .top img.logo {
+    width: 66px; height: 66px;
+    border-radius: 16px;
+    border: 1px solid rgba(139,92,246,0.8);
+    box-shadow: 0 0 22px rgba(59,130,246,0.55), inset 0 0 14px rgba(139,92,246,0.35);
+    background: #070b1a;
+  }
+
+  h1 {
+    font-size: 30px;
+    letter-spacing: 0.5px;
+    margin: 6px 0 4px;
+    background: var(--gradient);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 0 12px rgba(59,130,246,0.45));
+  }
+
+  p.sub {
+    color: #c7d6f2;
+    font-size: 14px;
+    line-height: 1.5;
+    margin: 0 auto 16px;
+    max-width: 560px;
+  }
+
+  /* ---------- Bingkai HUD (sudut terpotong + garis neon) ---------- */
+  .hud {
+    position: relative;
+    background: var(--edge);
+    clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut),
+                       100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%,
+                       var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut));
+    filter: drop-shadow(0 0 10px rgba(59,130,246,0.5));
+  }
+  .hud > .in {
+    margin: 1.5px;
+    background: linear-gradient(160deg, #07102a 0%, #050917 60%, #0a0720 100%);
+    clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut),
+                       100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%,
+                       var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut));
+  }
+  .hud.violet { background: linear-gradient(135deg, #3b82f6, #8b5cf6 55%, #d946ef); }
+
+  /* ---------- Grid utama ---------- */
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(210px, 1fr) minmax(0, 2.3fr) minmax(210px, 1fr);
+    gap: 22px;
+    align-items: center;
+  }
+
+  .panel .in { padding: 16px 16px 14px; text-align: left; }
+  .panel h2 {
+    margin: 0 0 8px;
+    font-size: 14px;
+    letter-spacing: 1.6px;
+    text-transform: uppercase;
+    color: var(--cyan);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .panel.violet h2 { color: #7aa7ff; }
+  .panel h2 .slash {
+    width: 64px; height: 10px;
+    background: repeating-linear-gradient(110deg, var(--blue) 0 7px, transparent 7px 12px);
+    opacity: .9;
+  }
+  .panel canvas.head { width: 100%; height: 190px; display: block; }
+
+  /* Langkah proses (kiri) */
+  ul.steps { list-style: none; margin: 4px 0 6px; padding: 0; }
+  ul.steps li {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 13.5px; padding: 5px 0;
+    color: #6f7ea0;
+    transition: color .25s;
+  }
+  ul.steps li i {
+    width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid #34436a;
+    background: #0a1226;
+    position: relative; flex: none;
+    transition: all .25s;
+  }
+  ul.steps li.done { color: #9fd9ff; }
+  ul.steps li.done i { border-color: var(--cyan); background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+  ul.steps li.active { color: var(--cyan); font-weight: 600; }
+  ul.steps li.active i { border-color: var(--cyan); background: #06202c; box-shadow: 0 0 10px var(--cyan); }
+  ul.steps li.active i::after {
+    content: ""; position: absolute; inset: 2px; border-radius: 50%; background: var(--cyan);
+    animation: pulse 1s ease-in-out infinite;
+  }
+  @keyframes pulse { 50% { opacity: .25; transform: scale(.7); } }
+
+  canvas.wave { width: 100%; height: 54px; display: block; margin-top: 6px; }
+
+  /* Hasil analisis (kanan) */
+  .result-row { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 2px; }
+  .sim-box {
+    border: 1px solid rgba(139,92,246,0.45);
+    background: rgba(8,12,34,0.7);
+    padding: 8px 12px 10px;
+    border-radius: 4px;
+  }
+  .sim-box .lbl { font-size: 14px; color: #cfdcff; }
+  .sim-box .val {
+    font-size: 30px; font-weight: 800; color: var(--cyan);
+    text-shadow: 0 0 14px rgba(34,211,238,0.6);
+    line-height: 1.15;
+    transition: color .25s;
+  }
+  .sim-box .val.small { font-size: 18px; }
+  .badge {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 19px; font-weight: 700; color: var(--text-dim);
+    padding: 2px 4px;
+    transition: color .25s;
+  }
+  .badge .ic {
+    width: 26px; height: 26px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: #1a2340; color: #9db0d6; font-size: 15px; line-height: 1;
+    transition: all .25s;
+  }
+  .badge.ok  { color: var(--ok); }
+  .badge.ok .ic  { background: var(--ok);  color: #03130d; box-shadow: 0 0 12px var(--ok); }
+  .badge.bad { color: var(--bad); }
+  .badge.bad .ic { background: var(--bad); color: #1a0505; box-shadow: 0 0 12px var(--bad); }
+  .user-line { font-size: 13px; color: #b4c3e6; padding: 0 4px; }
+
+  /* ---------- Kamera ---------- */
+  .camwrap .in { padding: 10px; }
+  .cam {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    background: #000;
+    border: 1.5px solid rgba(59,130,246,0.8);
+    border-radius: 4px;
+    transition: border-color .25s, box-shadow .25s;
+    box-shadow: 0 0 16px rgba(59,130,246,0.35), inset 0 0 26px rgba(34,211,238,0.12);
+  }
+  .cam.scanning { border-color: #8b5cf6; box-shadow: 0 0 22px rgba(139,92,246,0.55), inset 0 0 30px rgba(139,92,246,0.18); }
+  .cam.success  { border-color: var(--ok);  box-shadow: 0 0 24px rgba(52,211,153,0.55), inset 0 0 30px rgba(52,211,153,0.15); }
+  .cam.failed   { border-color: var(--bad); box-shadow: 0 0 24px rgba(248,113,113,0.5),  inset 0 0 30px rgba(248,113,113,0.12); }
+
+  .cam video, .cam canvas.mesh {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    transform: scaleX(-1);          /* cermin, supaya terasa natural */
+  }
+  .cam video { transform-origin: 0 0; will-change: transform; }   /* mirror + zoom diatur lewat JS */
+  .cam video { object-fit: cover; display: block; }
+  .cam canvas.mesh { pointer-events: none; }
+
+  .cam .vignette {
+    position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse at center, transparent 55%, rgba(2,6,20,0.55) 100%);
+  }
+  .cam .corner { position: absolute; width: 22px; height: 22px; border: 2px solid var(--cyan); opacity: .9; pointer-events: none; }
+  .cam .corner.tl { top: 8px; left: 8px;  border-right: 0; border-bottom: 0; }
+  .cam .corner.tr { top: 8px; right: 8px; border-left: 0;  border-bottom: 0; }
+  .cam .corner.bl { bottom: 8px; left: 8px;  border-right: 0; border-top: 0; }
+  .cam .corner.br { bottom: 8px; right: 8px; border-left: 0;  border-top: 0; }
+
+  .cam .tag {
+    position: absolute; top: 12px;
+    display: flex; align-items: center; gap: 8px;
+    padding: 4px 10px;
+    font-size: 13px; font-weight: 700; letter-spacing: .5px;
+    background: rgba(8,14,34,0.72);
+    border-radius: 3px;
+    pointer-events: none;
+  }
+  .cam .tag.live { left: 14px; color: #fff; }
+  .cam .tag.live b { width: 12px; height: 12px; border-radius: 50%; background: #ff2a2a; box-shadow: 0 0 10px #ff2a2a; animation: blink 1.4s infinite; }
+  @keyframes blink { 50% { opacity: .35; } }
+  .cam .tag.zoom { left: 50%; margin-left: -52px; width: 104px; justify-content: center; color: var(--cyan); display: none; }
+  .cam .tag.fps { right: 14px; color: #cfe3ff; }
+  .cam .tag.fps .fpsbar { width: 74px; height: 8px; background: repeating-linear-gradient(110deg, #2a3a66 0 6px, transparent 6px 9px); position: relative; overflow: hidden; }
+  .cam .tag.fps .fpsbar span { position: absolute; inset: 0 auto 0 0; width: 100%; background: repeating-linear-gradient(110deg, #5aa8ff 0 6px, transparent 6px 9px); }
+
+  .cam .hint {
+    position: absolute; left: 0; right: 0; bottom: 12px;
+    text-align: center; font-size: 12.5px; color: #cfe6ff;
+    text-shadow: 0 0 8px #000;
+    pointer-events: none;
+    transition: opacity .3s;
+  }
+
+  .cam .placeholder {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--text-dim);
+    font-size: 13px;
+    padding: 16px;
+  }
+
+  /* ---------- Perangkat ---------- */
+  .devices {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+    max-width: 760px; margin: 14px auto 0;
+  }
+  .pill {
+    display: flex; align-items: center; gap: 10px;
+    height: 46px; padding: 0 14px;
+    border: 1px solid rgba(34,211,238,0.6);
+    border-radius: 999px;
+    background: rgba(6,12,30,0.85);
+    box-shadow: 0 0 14px rgba(34,211,238,0.18), inset 0 0 12px rgba(59,130,246,0.12);
+    color: #dbe8ff; font-size: 13.5px; text-align: left;
+    min-width: 0;
+  }
+  .pill.mic { border-color: rgba(139,92,246,0.7); box-shadow: 0 0 14px rgba(139,92,246,0.22), inset 0 0 12px rgba(139,92,246,0.12); }
+  .pill .ico {
+    width: 30px; height: 30px; border-radius: 50%; flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: #0d1a3d; border: 1px solid rgba(34,211,238,0.7);
+  }
+  .pill.mic .ico { border-color: rgba(139,92,246,0.9); }
+  .pill .ico svg { width: 16px; height: 16px; fill: #e6f1ff; }
+  .pill .txt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pill .dot { width: 9px; height: 9px; border-radius: 50%; background: #3a476e; flex: none; }
+  .pill .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .camsel {
+    flex: 1; min-width: 0;
+    background: transparent; color: #dbe8ff; border: 0; outline: 0;
+    font-size: 13.5px; font-family: inherit;
+    appearance: none; -webkit-appearance: none;
+    cursor: pointer; text-overflow: ellipsis;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'><path d='M1 1l5 5 5-5' fill='none' stroke='%23cfe3ff' stroke-width='2'/></svg>");
+    background-repeat: no-repeat; background-position: right 2px center;
+    padding-right: 20px;
+  }
+  .camsel option { background: #060a18; color: #e8f1ff; }
+  .camsel[hidden] { display: none; }
+  .camlabel { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .camlabel[hidden] { display: none; }
+
+  /* ---------- Bar progres scan ---------- */
+  .scanbar { max-width: 640px; margin: 18px auto 0; }
+  .scanbar .in { padding: 12px 22px 12px 14px; display: flex; align-items: center; gap: 16px; }
+  .ring { width: 58px; height: 58px; flex: none; }
+  .ring svg { width: 100%; height: 100%; }
+  .ring .spin  { transform-origin: 50% 50%; animation: spin 2.2s linear infinite; }
+  .ring .spin2 { transform-origin: 50% 50%; animation: spin 3.4s linear infinite reverse; }
+  .idle .ring .spin, .idle .ring .spin2 { animation-play-state: paused; opacity: .55; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .scanbar .body { flex: 1; min-width: 0; text-align: left; }
+  .scanbar .label { font-size: 17px; font-weight: 700; color: var(--cyan); margin-bottom: 6px; text-shadow: 0 0 10px rgba(34,211,238,0.5); }
+  .scanbar .label.ok  { color: var(--ok); text-shadow: 0 0 10px rgba(52,211,153,0.5); }
+  .scanbar .label.bad { color: var(--bad); text-shadow: 0 0 10px rgba(248,113,113,0.45); }
+  .progress {
+    height: 16px; border-radius: 99px;
+    background: #0b1330; border: 1px solid rgba(139,92,246,0.5);
+    padding: 2px; overflow: hidden;
+  }
+  .progress > div {
+    height: 100%; width: 0%; border-radius: 99px;
+    background: repeating-linear-gradient(110deg, #22d3ee 0 12px, #1aa3d4 12px 17px);
+    box-shadow: 0 0 12px rgba(34,211,238,0.7);
+    transition: width .25s linear;
+  }
+  .scanbar .pct { font-size: 20px; font-weight: 700; color: #a9b9ff; min-width: 56px; text-align: right; }
+
+  /* ---------- Status & tombol ---------- */
+  .status {
+    min-height: 26px;
+    margin: 14px 0 2px;
+    font-size: 14.5px;
+    line-height: 1.45;
+    color: #cfe0ff;
+  }
+  .status.ok  { color: var(--ok); }
+  .status.bad { color: var(--bad); white-space: pre-line; font-size: 13.5px; }
+
+  .btn {
+    display: inline-block;
+    min-width: 240px;
+    padding: 13px 28px;
+    border: none;
+    border-radius: 10px;
+    background: var(--gradient);
+    color: #04060f;
+    font-weight: 800;
+    font-size: 14.5px;
+    letter-spacing: .4px;
+    cursor: pointer;
+    margin-top: 8px;
+    box-shadow: 0 0 22px rgba(59,130,246,0.5);
+    transition: opacity .15s, transform .15s;
+  }
+  .btn:hover:not(:disabled) { opacity: .92; transform: translateY(-1px); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
+  .btn[hidden] { display: none; }
+
+  .voicehint { margin-top: 10px; font-size: 12px; color: var(--text-dim); }
+  .voicehint[hidden] { display: none; }
+
+  a.link {
+    display: inline-block; margin-top: 12px;
+    color: var(--text-dim); font-size: 12.5px; text-decoration: none;
+  }
+  a.link:hover { color: var(--text); }
+
+  .privacy {
+    margin: 16px auto 0; max-width: 560px;
+    font-size: 11.5px; line-height: 1.5; color: #6c7ba0;
+  }
+
+
+  /* ---------- Transisi masuk setelah scan berhasil ---------- */
+  .top, .panel, .devices, .scanbar, .status, .privacy, .voicehint, a.link, .btn, .camwrap {
+    transition: opacity .55s ease, transform .8s cubic-bezier(.6, 0, .2, 1);
+  }
+  .leaving .top      { opacity: 0; transform: translateY(-46px); }
+  .leaving .pl       { opacity: 0; transform: translateX(-110px) scale(.94); }
+  .leaving .pr       { opacity: 0; transform: translateX(110px) scale(.94); }
+  .leaving .devices,
+  .leaving .scanbar  { opacity: 0; transform: translateY(60px); }
+  .leaving .status, .leaving .privacy, .leaving .voicehint,
+  .leaving a.link, .leaving .btn { opacity: 0; }
+  .leaving .camwrap {
+    opacity: 0;
+    transform: scale(1.45);
+    transition: transform 1.7s cubic-bezier(.2, .7, .2, 1), opacity .7s ease 1s;
+  }
+
+  #fx { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 40; pointer-events: none; }
+
+  #enter {
+    position: fixed; inset: 0; z-index: 45;
+    display: none; align-items: center; justify-content: center;
+    pointer-events: none;
+  }
+  #enter.on { display: flex; }
+  #enter .e-veil {
+    position: absolute; inset: 0; opacity: 0;
+    background:
+      radial-gradient(circle at 50% 50%, rgba(34,211,238,0.16), transparent 42%),
+      radial-gradient(circle at 50% 50%, #071433 0%, #030614 70%);
+  }
+  #enter.on .e-veil { animation: eVeil .9s ease .55s forwards; }
+  @keyframes eVeil { to { opacity: 1; } }
+
+  #egrid { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #enter .e-core { position: relative; text-align: center; opacity: 0; }
+  #enter.on .e-core { animation: eCore .8s cubic-bezier(.2, .8, .2, 1) 1s forwards; }
+  @keyframes eCore { from { opacity: 0; transform: scale(.86) translateY(14px); } to { opacity: 1; transform: none; } }
+
+  .e-logo { position: relative; width: 108px; height: 108px; margin: 0 auto 18px; }
+  .e-logo img {
+    position: absolute; inset: 20px; width: 68px; height: 68px;
+    border-radius: 18px; background: #070b1a;
+    box-shadow: 0 0 34px rgba(52,211,153,0.55), 0 0 60px rgba(59,130,246,0.4);
+  }
+  .e-logo svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .e-logo .r1 { transform-origin: 50% 50%; animation: spin 2.4s linear infinite; }
+  .e-logo .r2 { transform-origin: 50% 50%; animation: spin 3.6s linear infinite reverse; }
+
+  .e-title {
+    font-size: 30px; font-weight: 800; color: transparent;
+    background: linear-gradient(100deg, #34d399, #22d3ee 45%, #8b5cf6);
+    -webkit-background-clip: text; background-clip: text;
+    letter-spacing: .6em; padding-left: .6em;
+    filter: drop-shadow(0 0 14px rgba(34,211,238,0.5));
+  }
+  #enter.on .e-title { animation: eTitle 1.1s cubic-bezier(.2, .8, .2, 1) 1.05s both; }
+  @keyframes eTitle { from { letter-spacing: .9em; opacity: 0; } to { letter-spacing: .2em; opacity: 1; } }
+
+  .e-sub { margin-top: 10px; font-size: 16px; color: #c7d6f2; opacity: 0; }
+  #enter.on .e-sub { animation: eSub .7s ease 1.5s forwards; }
+  @keyframes eSub { to { opacity: 1; } }
+
+  .e-load {
+    width: 220px; height: 3px; margin: 26px auto 0;
+    background: rgba(59,130,246,0.25); border-radius: 3px; overflow: hidden;
+  }
+  .e-load span {
+    display: block; height: 100%; width: 0;
+    background: linear-gradient(90deg, #22d3ee, #8b5cf6);
+    box-shadow: 0 0 10px #22d3ee;
+  }
+  #enter.on .e-load span { animation: eLoad 1.5s cubic-bezier(.4, 0, .2, 1) 1.3s forwards; }
+  @keyframes eLoad { to { width: 100%; } }
+
+  #enter .e-fade { position: absolute; inset: 0; background: #02040c; opacity: 0; transition: opacity .5s ease; }
+  #enter.out .e-fade { opacity: 1; }
+  #enter.out .e-core { transform: scale(1.06); transition: transform .5s ease; }
+
+  /* ---------- Layar kecil ---------- */
+  @media (max-width: 900px) {
+    .grid { grid-template-columns: 1fr 1fr; gap: 16px; }
+    .camwrap { grid-column: 1 / -1; order: -1; }
+    .panel canvas.head { height: 150px; }
+    .devices { grid-template-columns: 1fr; gap: 10px; }
+    h1 { font-size: 24px; }
+  }
+  @media (max-width: 560px) {
+    .grid { grid-template-columns: 1fr; }
+    .stage { padding: 12px 12px 22px; }
+    .scanbar .label { font-size: 15px; }
+    .scanbar .pct { font-size: 17px; min-width: 48px; }
+    .ring { width: 46px; height: 46px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ring .spin, .ring .spin2, ul.steps li.active i::after, .cam .tag.live b { animation: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="stage" id="stage">
+
+  <div class="top">
+    <img class="logo" src="{{ url_for('static', filename='logo.png') }}" alt="CLAY AI">
+    {% if mode == 'enroll' %}
+      <h1>Daftarkan Wajahmu</h1>
+      <p class="sub">
+        Ini cuma sekali. Setelah ini, CLAY hanya bisa dibuka oleh wajah ini.
+        Pastikan hanya kamu yang ada di depan kamera dan cahayanya cukup.
+      </p>
+    {% else %}
+      <h1>Buka CLAY</h1>
+      <p class="sub">CLAY ini pribadi. Tekan <b>Scan wajah</b> atau ucapkan “scan” untuk masuk.</p>
+    {% endif %}
+  </div>
+
+  <div class="grid">
+
+    <!-- ================= KIRI: FACE RECOGNITION ================= -->
+    <section class="hud panel pl" aria-label="Face recognition">
+      <div class="in">
+        <h2>Face Recognition <span class="slash"></span></h2>
+        <canvas class="head" id="headL"></canvas>
+        <ul class="steps" id="steps">
+          <li data-i="0"><i></i>Detecting…</li>
+          <li data-i="1"><i></i>Analyzing…</li>
+          <li data-i="2"><i></i>Verifying…</li>
+          <li data-i="3"><i></i>Processing…</li>
+        </ul>
+        <canvas class="wave" id="wave"></canvas>
+      </div>
+    </section>
+
+    <!-- ================= TENGAH: KAMERA ================= -->
+    <section class="hud camwrap" aria-label="Kamera">
+      <div class="in">
+        <div class="cam" id="cam">
+          <video id="video" autoplay playsinline muted></video>
+          <canvas class="mesh" id="mesh"></canvas>
+          <div class="vignette"></div>
+          <span class="corner tl"></span><span class="corner tr"></span>
+          <span class="corner bl"></span><span class="corner br"></span>
+
+          <div class="tag live"><b></b>LIVE</div>
+          <div class="tag zoom" id="zoomTag">ZOOM 1.0×</div>
+          <div class="tag fps"><span class="fpsbar"><span id="fpsBar"></span></span><span>FPS <span id="fpsNum">--</span></span></div>
+
+          <div class="hint" id="camHint"></div>
+          <div class="placeholder" id="placeholder">Menyalakan kamera…</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= KANAN: ANALYSIS RESULT ================= -->
+    <section class="hud panel violet pr" aria-label="Hasil analisis">
+      <div class="in">
+        <h2>Analysis Result <span class="slash"></span></h2>
+        <canvas class="head" id="headR"></canvas>
+        <div class="result-row">
+          <div class="sim-box">
+            <div class="lbl">Similarity</div>
+            <div class="val" id="simVal">--</div>
+          </div>
+          <div class="badge" id="badge"><span class="ic" id="badgeIc">•</span><span id="badgeTxt">Menunggu scan</span></div>
+          <div class="user-line" id="userLine">&nbsp;</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= PERANGKAT ================= -->
+  <div class="devices">
+    <div class="pill cam">
+      <span class="ico"><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></span>
+      <span class="camlabel" id="camLabel">Kamera</span>
+      <select class="camsel" id="camSel" aria-label="Pilih kamera" hidden></select>
+    </div>
+    <div class="pill mic">
+      <span class="ico"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></span>
+      <span class="txt" id="micLabel">Mikrofon</span>
+      <span class="dot" id="micDot" title="Perintah suara &quot;scan&quot;"></span>
+    </div>
+  </div>
+
+  <!-- ================= BAR PROGRES ================= -->
+  <div class="hud violet scanbar idle" id="scanbar">
+    <div class="in">
+      <div class="ring" aria-hidden="true">
+        <svg viewBox="0 0 100 100">
+          <circle cx="50" cy="50" r="44" fill="none" stroke="#22d3ee" stroke-width="3" opacity=".35"/>
+          <circle class="spin"  cx="50" cy="50" r="44" fill="none" stroke="#22d3ee" stroke-width="5" stroke-linecap="round" stroke-dasharray="90 190"/>
+          <circle class="spin2" cx="50" cy="50" r="31" fill="none" stroke="#3b82f6" stroke-width="4" stroke-linecap="round" stroke-dasharray="60 135"/>
+          <circle cx="50" cy="50" r="19" fill="none" stroke="#8b5cf6" stroke-width="2" opacity=".7"/>
+        </svg>
+      </div>
+      <div class="body">
+        <div class="label" id="scanLabel">Siap memindai wajah…</div>
+        <div class="progress"><div id="bar"></div></div>
+      </div>
+      <div class="pct" id="pct">0%</div>
+    </div>
+  </div>
+
+  <div class="status" id="status" role="status" aria-live="polite"></div>
+
+  <button type="button" class="btn" id="startBtn" hidden></button>
+  <div class="voicehint" id="voiceHint" hidden>🎙 Atau ucapkan “scan” untuk memulai</div>
+
+  {% if mode == 'enroll' and can_cancel %}
+    <div><a class="link" href="{{ url_for('index') }}">Batal, kembali ke CLAY</a></div>
+  {% endif %}
+
+  <div class="privacy">
+    Semua diproses di laptop ini. Yang disimpan hanya data angka wajah (bukan foto),
+    dan tidak dikirim ke mana pun.
+  </div>
+</div>
+
+<canvas id="fx" aria-hidden="true"></canvas>
+<div id="enter" aria-hidden="true">
+  <div class="e-veil"></div>
+  <canvas id="egrid"></canvas>
+  <div class="e-core">
+    <div class="e-logo">
+      <svg viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r="46" fill="none" stroke="#22d3ee" stroke-width="2" opacity=".3"/>
+        <circle class="r1" cx="50" cy="50" r="46" fill="none" stroke="#34d399" stroke-width="3" stroke-linecap="round" stroke-dasharray="70 220"/>
+        <circle class="r2" cx="50" cy="50" r="38" fill="none" stroke="#8b5cf6" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="40 200"/>
+      </svg>
+      <img src="{{ url_for('static', filename='logo.png') }}" alt="">
+    </div>
+    <div class="e-title" id="eTitle">ACCESS GRANTED</div>
+    <div class="e-sub" id="eSub"></div>
+    <div class="e-load"><span></span></div>
+  </div>
+  <div class="e-fade"></div>
+</div>
+
+<script>
+(function () {
+  const MODE     = {{ mode|tojson }};
+  const NEXT_URL = {{ next_url|tojson }};
+  const LIVENESS = {{ 'true' if liveness else 'false' }};
+
+  const API_URL  = MODE === 'enroll' ? '/api/face/enroll' : '/api/face/verify';
+
+  // Urutan instruksi per frame. Pada mode verifikasi: lurus -> tengok -> lurus.
+  // Pada mode pendaftaran: lurus -> kiri -> lurus -> kanan -> lurus, agar
+  // template wajah mencakup beberapa sudut.
+  const PLAN = MODE === 'enroll'
+    ? {
+        interval: 420,
+        steps: [
+          ...Array(5).fill('Menghadap lurus ke kamera'),
+          ...Array(3).fill('Tengok sedikit ke satu sisi'),
+          ...Array(2).fill('Kembali menghadap lurus'),
+          ...Array(3).fill('Sekarang tengok sedikit ke sisi yang lain'),
+          ...Array(1).fill('Kembali menghadap lurus'),
+        ],
+      }
+    : {
+        interval: 380,
+        steps: LIVENESS
+          ? [
+              ...Array(4).fill('Menghadap lurus ke kamera'),
+              ...Array(4).fill('Tengok kepala pelan ke satu sisi'),
+              ...Array(2).fill('Kembali menghadap lurus'),
+            ]
+          : Array(8).fill('Menghadap lurus ke kamera'),
+      };
+
+  const $ = (id) => document.getElementById(id);
+
+  const els = {
+    stage: $('stage'),
+    cam: $('cam'),
+    video: $('video'),
+    mesh: $('mesh'),
+    placeholder: $('placeholder'),
+    camHint: $('camHint'),
+    bar: $('bar'),
+    pct: $('pct'),
+    scanbar: $('scanbar'),
+    scanLabel: $('scanLabel'),
+    status: $('status'),
+    btn: $('startBtn'),
+    camSel: $('camSel'),
+    camLabel: $('camLabel'),
+    micLabel: $('micLabel'),
+    micDot: $('micDot'),
+    steps: Array.from(document.querySelectorAll('#steps li')),
+    simVal: $('simVal'),
+    badge: $('badge'),
+    badgeIc: $('badgeIc'),
+    badgeTxt: $('badgeTxt'),
+    userLine: $('userLine'),
+    fpsNum: $('fpsNum'),
+    fpsBar: $('fpsBar'),
+    zoomTag: $('zoomTag'),
+    headL: $('headL'),
+    headR: $('headR'),
+    wave: $('wave'),
+  };
+
+  let stream = null;
+  let busy = false;
+  let serverPhase = false;      // saat menunggu jawaban server, pelacakan wajah dijeda
+  let countdownTimer = null;
+  let camState = '';            // '', scanning, success, failed
+
+  function setStatus(text, kind) {
+    els.status.textContent = text || '';
+    els.status.className = 'status' + (kind ? ' ' + kind : '');
+  }
+
+  function setCam(state) {
+    camState = state || '';
+    els.cam.className = 'cam' + (state ? ' ' + state : '');
+    els.scanbar.classList.toggle('idle', state !== 'scanning');
+  }
+
+  function showButton(label, enabled) {
+    els.btn.textContent = label;
+    els.btn.disabled = !enabled;
+    els.btn.hidden = false;
+  }
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  // ============================================================ SUARA CLAY
+  // Suara CLAY memakai Piper di server (lokal). Kalau belum tersedia, jatuh
+  // ke suara bawaan browser supaya tetap ada narasi.
+
+  const VOICE_TEXT = {
+    start:        'Starting face scan.',
+    detect:       'Detecting face.',
+    analyze:      'Analyzing face.',
+    verify:       'Verifying identity.',
+    turn:         'Turn your head slowly.',
+    back:         'Face the camera.',
+    ok:           'Face matched. Welcome back.',
+    fail:         'Face not recognized. Access denied.',
+    error:        'Scan failed. Please try again.',
+    enroll_start: 'Face registration started. Follow the instructions.',
+    enroll_ok:    'Face registered successfully.',
+  };
+
+  // Cadangan kalau model suara Piper belum ada: suara pria Inggris dari browser.
+  function pickMaleEnglishVoice() {
+    try {
+      const list = window.speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang));
+      const male = /male|david|mark|guy|ryan|george|james|daniel|alex|fred|thomas|brian/i;
+      const female = /female|zira|samantha|hazel|susan|aria|jenny|karen|victoria|moira|fiona/i;
+      return list.find((v) => male.test(v.name) && !female.test(v.name)) || null;
+    } catch (e) { return null; }
+  }
+
+  const Voice = (function () {
+    const pending = {};              // key -> Promise<url|null>
+    const audio = new Audio();
+    audio.preload = 'auto';
+
+    let queue = [];
+    let pumping = false;
+    let finishCurrent = null;
+    let speaking = false;
+    let ctx = null, analyser = null, freq = null, hooked = false;
+
+    function getUrl(key) {
+      if (!pending[key]) {
+        pending[key] = fetch('/api/face/voice/' + key)
+          .then((r) => { if (!r.ok) throw new Error('voice'); return r.blob(); })
+          .then((b) => URL.createObjectURL(b))
+          .catch(() => null);
+      }
+      return pending[key];
+    }
+
+    async function preload(keys) {
+      for (const k of keys) { await getUrl(k); }
+    }
+
+    // Dipanggil dari klik tombol (gestur pengguna) supaya audio boleh jalan
+    // dan gelombang suara di panel kiri bisa bereaksi pada suara CLAY.
+    async function unlock() {
+      if (hooked) return;
+      hooked = true;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        const c = new AC();
+        await c.resume();
+        if (c.state !== 'running') { c.close(); return; }
+        const src = c.createMediaElementSource(audio);
+        const an = c.createAnalyser();
+        an.fftSize = 128;
+        src.connect(an);
+        an.connect(c.destination);
+        ctx = c; analyser = an; freq = new Uint8Array(an.frequencyBinCount);
+      } catch (e) { analyser = null; }
+    }
+
+    function browserSpeak(key) {
+      return new Promise((resolve) => {
+        try {
+          if (!('speechSynthesis' in window) || !VOICE_TEXT[key]) { resolve(); return; }
+          const u = new SpeechSynthesisUtterance(VOICE_TEXT[key]);
+          u.lang = 'en-US';
+          const mv = pickMaleEnglishVoice();
+          if (mv) { u.voice = mv; }
+          u.pitch = 0.85;
+          u.onend = u.onerror = () => resolve();
+          window.speechSynthesis.speak(u);
+        } catch (e) { resolve(); }
+      });
+    }
+
+    function playOne(key) {
+      return new Promise(async (resolve) => {
+        const url = await getUrl(key);
+        if (!url) { speaking = true; await browserSpeak(key); speaking = false; resolve(); return; }
+
+        let done = false;
+        const end = () => {
+          if (done) return;
+          done = true;
+          speaking = false;
+          finishCurrent = null;
+          resolve();
+        };
+        finishCurrent = end;
+        audio.onended = end;
+        audio.onerror = end;
+        audio.src = url;
+        speaking = true;
+        try { await audio.play(); } catch (e) { end(); }
+      });
+    }
+
+    async function pump() {
+      if (pumping) return;
+      pumping = true;
+      while (queue.length) {
+        const item = queue.shift();
+        if (!item.critical && Date.now() - item.t > 2600) { item.resolve(); continue; }
+        await playOne(item.key);
+        item.resolve();
+      }
+      pumping = false;
+    }
+
+    // critical = true -> memotong suara yang sedang jalan dan mengosongkan antrean.
+    function say(key, critical) {
+      return new Promise((resolve) => {
+        if (critical) {
+          queue.forEach((q) => q.resolve());
+          queue = [];
+          try { audio.pause(); } catch (e) {}
+          try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) {}
+          if (finishCurrent) finishCurrent();
+        }
+        queue.push({ key, critical: !!critical, t: Date.now(), resolve });
+        pump();
+      });
+    }
+
+    function stopAll() {
+      queue.forEach((q) => q.resolve());
+      queue = [];
+      try { audio.pause(); } catch (e) {}
+      if (finishCurrent) finishCurrent();
+    }
+
+    // Level suara 0..1 dan spektrum untuk gelombang di panel kiri.
+    function spectrum() {
+      if (analyser && freq) { analyser.getByteFrequencyData(freq); return freq; }
+      return null;
+    }
+
+    return { preload, unlock, say, stopAll, spectrum, isSpeaking: () => speaking };
+  })();
+
+  // ====================================================== KAMERA (sama seperti sebelumnya)
+
+  async function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error(
+        'Browser ini tidak bisa mengakses kamera. Buka CLAY lewat ' +
+        'http://127.0.0.1:5000 (bukan alamat IP lain) memakai Chrome/Edge/Firefox terbaru.'
+      );
+    }
+
+    try {
+      let saved = null;
+      try { saved = localStorage.getItem('clay_camera'); } catch (e) {}
+
+      try {
+        stream = await openStream(saved);
+      } catch (firstErr) {
+        stream = await openStream(null);   // kamera tersimpan hilang -> default
+      }
+    } catch (err) {
+      if (err && err.name === 'NotAllowedError') {
+        throw new Error('Izin kamera ditolak. Izinkan kamera untuk situs ini di pengaturan browser, lalu muat ulang halaman.');
+      }
+      if (err && err.name === 'NotFoundError') {
+        throw new Error('Kamera tidak ditemukan di perangkat ini.');
+      }
+      if (err && err.name === 'NotReadableError') {
+        throw new Error('Kamera sedang dipakai aplikasi lain. Tutup aplikasi itu lalu coba lagi.');
+      }
+      throw new Error('Tidak bisa membuka kamera: ' + (err && err.message ? err.message : err));
+    }
+
+    els.video.srcObject = stream;
+    await els.video.play();
+    els.placeholder.style.display = 'none';
+
+    await setupCameraPicker();
+  }
+
+  function openStream(deviceId) {
+    const video = { width: { ideal: 1280 }, height: { ideal: 720 } };
+    if (deviceId) { video.deviceId = { exact: deviceId }; } else { video.facingMode = 'user'; }
+    return navigator.mediaDevices.getUserMedia({ video: video, audio: false });
+  }
+
+  // Kamera virtual / inframerah hampir tidak pernah berisi wajahmu.
+  const NOT_A_WEBCAM = /obs|virtual|infrared|ir camera|\bir\b|hello|snap camera|manycam|droidcam/i;
+
+  async function switchCamera(deviceId, remember) {
+    stopCamera();
+    stream = await openStream(deviceId);
+    els.video.srcObject = stream;
+    await els.video.play();
+    if (remember) { try { localStorage.setItem('clay_camera', deviceId); } catch (e) {} }
+  }
+
+  async function setupCameraPicker() {
+    let devices = [];
+    try {
+      devices = (await navigator.mediaDevices.enumerateDevices())
+        .filter((d) => d.kind === 'videoinput');
+    } catch (e) { return; }
+    if (!devices.length) return;
+
+    const track = stream.getVideoTracks()[0];
+    let currentId = track && track.getSettings ? track.getSettings().deviceId : null;
+
+    let saved = null;
+    try { saved = localStorage.getItem('clay_camera'); } catch (e) {}
+
+    // Belum pernah memilih & kamera default ternyata virtual -> pindah ke webcam asli.
+    if (!saved && track && NOT_A_WEBCAM.test(track.label || '')) {
+      const real = devices.find((d) => d.deviceId !== currentId && !NOT_A_WEBCAM.test(d.label || ''));
+      if (real) {
+        try { await switchCamera(real.deviceId, false); currentId = real.deviceId; } catch (e) {}
+      }
+    }
+
+    els.camSel.innerHTML = '';
+    let currentLabel = '';
+    devices.forEach((d, i) => {
+      const opt = document.createElement('option');
+      opt.value = d.deviceId;
+      opt.textContent = d.label || ('Kamera ' + (i + 1));
+      if (d.deviceId === currentId) { opt.selected = true; currentLabel = opt.textContent; }
+      els.camSel.appendChild(opt);
+    });
+
+    if (devices.length >= 2) {
+      els.camSel.hidden = false;
+      els.camLabel.hidden = true;
+    } else {
+      els.camSel.hidden = true;
+      els.camLabel.hidden = false;
+      els.camLabel.textContent = currentLabel || devices[0].label || 'Kamera';
+    }
+
+    els.camSel.onchange = async () => {
+      if (busy) return;
+      try { await switchCamera(els.camSel.value, true); setCam(''); setStatus(''); }
+      catch (e) { setStatus('Kamera itu tidak bisa dibuka: ' + (e.message || e), 'bad'); }
+    };
+  }
+
+  function stopCamera() {
+    if (stream) {
+      stream.getTracks().forEach((t) => t.stop());
+      stream = null;
+    }
+  }
+
+  // Frame yang dikirim ke server mengikuti zoom otomatis: wajah yang jauh
+  // di-crop & diperbesar, jadi tidak perlu memajukan kepala.
+  function grabFrame() {
+    return new Promise((resolve) => {
+      const w = els.video.videoWidth;
+      const h = els.video.videoHeight;
+      if (!w || !h) { resolve(null); return; }
+
+      let sx = 0, sy = 0, sw = w, sh = h;
+
+      if (zm.z > 1.05 && zm.dpr) {
+        const cw = els.cam.clientWidth, ch = els.cam.clientHeight;
+        const s = Math.max(cw / w, ch / h);
+        const ox = (cw - w * s) / 2, oy = (ch - h * s) / 2;
+        const fx = zm.cx / zm.dpr, fy = zm.cy / zm.dpr;
+
+        sw = (cw / zm.z) / s;
+        sh = (ch / zm.z) / s;
+        sx = ((fx - cw / (2 * zm.z)) - ox) / s;
+        sy = ((fy - ch / (2 * zm.z)) - oy) / s;
+
+        sw = Math.min(sw, w); sh = Math.min(sh, h);
+        sx = clamp(sx, 0, w - sw); sy = clamp(sy, 0, h - sh);
+      }
+
+      const outW = Math.min(640, Math.round(sw));
+      const outH = Math.round(outW * sh / sw);
+      const canvas = document.createElement('canvas');
+      canvas.width = outW;
+      canvas.height = outH;
+
+      // Frame dikirim TIDAK dicermin (hanya tampilan yang dicermin).
+      canvas.getContext('2d').drawImage(els.video, sx, sy, sw, sh, 0, 0, outW, outH);
+      canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.88);
+    });
+  }
+
+  // ================================================================ MIKROFON (label saja)
+
+  async function refreshMicLabel() {
+    try {
+      const mics = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+      if (!mics.length) { els.micLabel.textContent = 'Mikrofon tidak terdeteksi'; return; }
+      const def = mics.find((d) => d.deviceId === 'default') || mics[0];
+      const label = (def.label || '').replace(/^Default\s*-\s*/i, '');
+      els.micLabel.textContent = label || 'Mikrofon (bawaan)';
+    } catch (e) { els.micLabel.textContent = 'Mikrofon (bawaan)'; }
+  }
+
+  // ============================================ PELACAKAN WAJAH (untuk jaring di kamera)
+  // Setiap ~140 ms satu frame kecil dikirim ke server lokal yang hanya mencari
+  // posisi wajah + landmark. Hasilnya dipakai menggambar jaring wajah yang
+  // mengikuti gerakan kepala. Tidak ada yang disimpan.
+
+  const trk = {
+    ok: true,            // false kalau endpoint tidak tersedia
+    fails: 0,
+    seenAt: 0,           // waktu terakhir wajah terlihat
+    has: false,
+    // nilai ter-normalisasi 0..1 pada frame video (tidak dicermin)
+    tgt: null,
+    cur: null,
+    presence: 0,
+  };
+  const trkCanvas = document.createElement('canvas');
+
+  function packFace(d) {
+    const p = d.points;
+    return [
+      d.box[0], d.box[1], d.box[2], d.box[3],
+      p[0][0], p[0][1], p[1][0], p[1][1], p[2][0], p[2][1], p[3][0], p[3][1], p[4][0], p[4][1],
+      d.yaw,
+    ];
+  }
+
+  async function trackTick() {
+    let delay = 140;
+
+    try {
+      if (!trk.ok) return;                       // berhenti total
+      const vw = els.video.videoWidth, vh = els.video.videoHeight;
+
+      if (!stream || !vw || !vh || document.hidden || serverPhase) {
+        delay = 300;
+      } else {
+        trkCanvas.width = 256;
+        trkCanvas.height = Math.max(16, Math.round(256 * vh / vw));
+        trkCanvas.getContext('2d').drawImage(els.video, 0, 0, trkCanvas.width, trkCanvas.height);
+
+        const blob = await new Promise((r) => trkCanvas.toBlob(r, 'image/jpeg', 0.6));
+        if (blob) {
+          const form = new FormData();
+          form.append('frame', blob, 't.jpg');
+          const res = await fetch('/api/face/track', { method: 'POST', body: form });
+          if (!res.ok) throw new Error('track ' + res.status);
+          const data = await res.json();
+          trk.fails = 0;
+
+          if (data && data.found) {
+            trk.tgt = packFace(data);
+            if (!trk.cur) trk.cur = trk.tgt.slice();
+            trk.seenAt = performance.now();
+          }
+        }
+      }
+    } catch (e) {
+      trk.fails += 1;
+      if (trk.fails >= 6) { trk.ok = false; return; }
+      delay = 500;
+    }
+
+    setTimeout(trackTick, delay);
+  }
+
+  // ===================================================================== GAMBAR 3D
+  // Jaring wajah: setengah elipsoid dengan relief hidung/alis, diputar sesuai
+  // arah kepala (yaw/pitch/roll dari landmark) lalu digambar sebagai garis neon.
+
+  const MESH = (function () {
+    const ROWS = 17, COLS = 13;
+    const pts = [], edges = [];
+
+    for (let i = 0; i < ROWS; i++) {
+      const v = -1 + 2 * i / (ROWS - 1);
+      const half = Math.sqrt(Math.max(0, 1 - v * v));
+      for (let j = 0; j < COLS; j++) {
+        const u = -1 + 2 * j / (COLS - 1);
+        const x = u * half;
+        const z0 = Math.sqrt(Math.max(0, 1 - x * x - v * v));
+        const nose = 0.30 * Math.exp(-(Math.pow(x / 0.2, 2) + Math.pow((v - 0.12) / 0.3, 2)));
+        const brow = 0.07 * Math.exp(-Math.pow((v + 0.3) / 0.1, 2));
+        const chin = 0.05 * Math.exp(-(Math.pow(x / 0.3, 2) + Math.pow((v - 0.78) / 0.12, 2)));
+        pts.push({ x: x, y: v, z: z0 * 0.62 + nose + brow + chin });
+      }
+    }
+
+    const id = (i, j) => i * COLS + j;
+    for (let i = 0; i < ROWS; i++) {
+      for (let j = 0; j < COLS; j++) {
+        if (j + 1 < COLS) edges.push([id(i, j), id(i, j + 1)]);
+        if (i + 1 < ROWS) edges.push([id(i, j), id(i + 1, j)]);
+        if (i + 1 < ROWS && j + 1 < COLS) edges.push([id(i, j), id(i + 1, j + 1)]);
+      }
+    }
+    return { pts: pts, edges: edges };
+  })();
+
+  function rgba(c, a) { return 'rgba(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ',' + a + ')'; }
+
+  // o: cx, cy, rx, ry, roll, yaw, pitch, c1, c2, alpha, scanY (px atau null), lw
+  function drawMesh(c, o) {
+    const cosA = Math.cos(o.yaw), sinA = Math.sin(o.yaw);
+    const cosB = Math.cos(o.pitch), sinB = Math.sin(o.pitch);
+    const cr = Math.cos(o.roll), sr = Math.sin(o.roll);
+    const n = MESH.pts.length;
+    const px = new Float32Array(n), py = new Float32Array(n), pz = new Float32Array(n);
+
+    for (let k = 0; k < n; k++) {
+      const m = MESH.pts[k];
+      const x = m.x * cosA + m.z * sinA;
+      const z1 = -m.x * sinA + m.z * cosA;
+      const y = m.y * cosB + z1 * sinB;
+      const z = z1 * cosB - m.y * sinB;
+      const dx = x * o.rx, dy = y * o.ry;
+      px[k] = o.cx + dx * cr - dy * sr;
+      py[k] = o.cy + dx * sr + dy * cr;
+      pz[k] = z;
+    }
+
+    const grad = c.createLinearGradient(0, o.cy - o.ry, 0, o.cy + o.ry);
+    grad.addColorStop(0, rgba(o.c1, 1));
+    grad.addColorStop(1, rgba(o.c2, 1));
+
+    c.save();
+    c.lineCap = 'round';
+
+    // garis dasar
+    c.beginPath();
+    for (let e = 0; e < MESH.edges.length; e++) {
+      const a = MESH.edges[e][0], b = MESH.edges[e][1];
+      if (pz[a] < -0.25 && pz[b] < -0.25) continue;
+      c.moveTo(px[a], py[a]);
+      c.lineTo(px[b], py[b]);
+    }
+    c.strokeStyle = grad;
+    c.globalAlpha = o.alpha * 0.5;
+    c.lineWidth = o.lw;
+    c.stroke();
+
+    // garis yang sedang tersapu garis scan -> lebih terang
+    if (o.scanY !== null && o.scanY !== undefined) {
+      const band = o.ry * 0.16;
+      c.beginPath();
+      for (let e = 0; e < MESH.edges.length; e++) {
+        const a = MESH.edges[e][0], b = MESH.edges[e][1];
+        const my = (py[a] + py[b]) / 2;
+        if (Math.abs(my - o.scanY) > band) continue;
+        c.moveTo(px[a], py[a]);
+        c.lineTo(px[b], py[b]);
+      }
+      c.strokeStyle = '#d8f6ff';
+      c.globalAlpha = o.alpha * 0.95;
+      c.lineWidth = o.lw * 1.6;
+      c.shadowColor = rgba(o.c1, 1);
+      c.shadowBlur = 8;
+      c.stroke();
+      c.shadowBlur = 0;
+    }
+
+    // titik simpul
+    c.fillStyle = rgba(o.c1, 1);
+    const d = Math.max(1.4, o.lw * 1.9);
+    for (let k = 0; k < n; k++) {
+      if (pz[k] < -0.1) continue;
+      const near = (o.scanY !== null && o.scanY !== undefined && Math.abs(py[k] - o.scanY) < o.ry * 0.12);
+      c.globalAlpha = o.alpha * (near ? 1 : 0.25 + 0.6 * clamp(pz[k] + 0.2, 0, 1));
+      const s = near ? d * 1.7 : d;
+      c.fillRect(px[k] - s / 2, py[k] - s / 2, s, s);
+    }
+    c.restore();
+  }
+
+  // ---- warna per keadaan (di-lerp supaya perpindahan halus)
+  const COLORS = {
+    idle:     [[34, 211, 238], [139, 92, 246]],
+    scanning: [[34, 211, 238], [168, 85, 247]],
+    success:  [[52, 211, 153], [16, 185, 129]],
+    failed:   [[248, 113, 113], [239, 68, 68]],
+  };
+  const col = { c1: COLORS.idle[0].slice(), c2: COLORS.idle[1].slice() };
+
+  function stepColors(state, k) {
+    const t = COLORS[state || 'idle'] || COLORS.idle;
+    for (let i = 0; i < 3; i++) {
+      col.c1[i] += (t[0][i] - col.c1[i]) * k;
+      col.c2[i] += (t[1][i] - col.c2[i]) * k;
+    }
+  }
+
+  // ---- ukuran canvas
+  function fitCanvas(cv) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(1, Math.round(cv.clientWidth * dpr));
+    const h = Math.max(1, Math.round(cv.clientHeight * dpr));
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    return { w: cv.width, h: cv.height, dpr: dpr };
+  }
+
+  // ---- zoom otomatis: kalau wajah kecil (jauh), tampilan diperbesar & dipusatkan ke wajah
+  const ZOOM_TARGET = 0.30;   // lebar wajah yang dituju (fraksi lebar tampilan)
+  const ZOOM_MAX = 2.5;
+  const zm = { z: 1, x: 0, y: 0, cx: 0, cy: 0, dpr: 1, init: false };
+
+  function updateZoom(w, h, dpr, visible) {
+    const vw = els.video.videoWidth || 640, vh = els.video.videoHeight || 480;
+    const s = Math.max(w / vw, h / vh);
+    const ox = (w - vw * s) / 2, oy = (h - vh * s) / 2;
+
+    let zT = 1, xT = w / 2, yT = h / 2;
+
+    if (visible && trk.cur) {
+      const q = trk.cur;
+      const r0 = (q[2] * vw * s) / w;                 // lebar wajah tanpa zoom
+      zT = clamp(ZOOM_TARGET / Math.max(r0, 0.02), 1, ZOOM_MAX);
+      if (zT < 1.08) zT = 1;
+      xT = ox + (q[0] + q[2] / 2) * vw * s;
+      yT = oy + (q[1] + q[3] / 2) * vh * s;
+    } else if (performance.now() - trk.seenAt < 1800) {
+      zT = zm.z; xT = zm.x; yT = zm.y;                // wajah sebentar hilang: tahan dulu
+    }
+
+    if (!zm.init) { zm.x = w / 2; zm.y = h / 2; zm.init = true; }
+
+    zm.z += (zT - zm.z) * 0.07;
+    zm.x += (xT - zm.x) * 0.12;
+    zm.y += (yT - zm.y) * 0.12;
+    if (Math.abs(zm.z - 1) < 0.005 && zT === 1) zm.z = 1;
+
+    const hx = w / (2 * zm.z), hy = h / (2 * zm.z);
+    zm.cx = clamp(zm.x, hx, w - hx);
+    zm.cy = clamp(zm.y, hy, h - hy);
+    zm.dpr = dpr;
+
+    // video: cermin + zoom, wajah dibawa ke tengah
+    const cw = w / dpr, ch = h / dpr;
+    els.video.style.transform =
+      'matrix(' + (-zm.z) + ',0,0,' + zm.z + ',' + (cw / 2 + zm.z * zm.cx / dpr) + ',' + (ch / 2 - zm.z * zm.cy / dpr) + ')';
+
+    const label = 'ZOOM ' + zm.z.toFixed(1) + '×';
+    if (zm.z > 1.05) {
+      if (els.zoomTag.style.display !== 'flex') els.zoomTag.style.display = 'flex';
+      if (els.zoomTag.textContent !== label) els.zoomTag.textContent = label;
+    } else if (els.zoomTag.style.display !== 'none') {
+      els.zoomTag.style.display = 'none';
+    }
+  }
+
+  // ---- pemetaan koordinat video -> kanvas (object-fit: cover + zoom)
+  function coverMap(cw, ch) {
+    const vw = els.video.videoWidth || 640, vh = els.video.videoHeight || 480;
+    const s = Math.max(cw / vw, ch / vh);
+    const ox = (cw - vw * s) / 2, oy = (ch - vh * s) / 2;
+    const z = zm.z;
+    return {
+      fx: (nx) => cw / 2 + z * (ox + nx * vw * s - zm.cx),
+      fy: (ny) => ch / 2 + z * (oy + ny * vh * s - zm.cy),
+      sx: vw * s * z, sy: vh * s * z,
+    };
+  }
+
+  const mctx = els.mesh.getContext('2d');
+  let scanPhase = 0;
+
+  function drawGuide(c, w, h, dpr, t) {
+    c.save();
+    c.strokeStyle = rgba(col.c1, 0.55);
+    c.lineWidth = 2 * dpr;
+    c.setLineDash([8 * dpr, 10 * dpr]);
+    c.lineDashOffset = -t * 0.02;
+    c.beginPath();
+    c.ellipse(w / 2, h / 2, h * 0.30, h * 0.40, 0, 0, Math.PI * 2);
+    c.stroke();
+    c.restore();
+  }
+
+  function drawBrackets(c, x, y, w, h, color, len, lw) {
+    c.save();
+    c.strokeStyle = color;
+    c.lineWidth = lw;
+    c.lineCap = 'square';
+    c.beginPath();
+    c.moveTo(x, y + len); c.lineTo(x, y); c.lineTo(x + len, y);
+    c.moveTo(x + w - len, y); c.lineTo(x + w, y); c.lineTo(x + w, y + len);
+    c.moveTo(x, y + h - len); c.lineTo(x, y + h); c.lineTo(x + len, y + h);
+    c.moveTo(x + w - len, y + h); c.lineTo(x + w, y + h); c.lineTo(x + w, y + h - len);
+    c.stroke();
+    c.restore();
+  }
+
+  function renderMain(t) {
+    const f = fitCanvas(els.mesh);
+    const w = f.w, h = f.h, dpr = f.dpr;
+    mctx.clearRect(0, 0, w, h);
+
+    stepColors(camState, 0.12);
+
+    // wajah dianggap hilang kalau >700 ms tidak terlihat
+    const visible = trk.ok && trk.cur && (performance.now() - trk.seenAt) < 700;
+    trk.presence += ((visible ? 1 : 0) - trk.presence) * 0.15;
+
+    // halus-kan menuju posisi terbaru
+    if (trk.cur && trk.tgt) {
+      for (let i = 0; i < trk.cur.length; i++) {
+        trk.cur[i] += (trk.tgt[i] - trk.cur[i]) * 0.3;
+      }
+    }
+
+    updateZoom(w, h, dpr, visible);
+
+    const scanning = camState === 'scanning';
+    let scanLineY = null;
+
+    if (trk.presence > 0.03 && trk.cur) {
+      const m = coverMap(w, h);
+      const q = trk.cur;
+
+      const bx = m.fx(q[0]), by = m.fy(q[1]);
+      const bw = q[2] * m.sx, bh = q[3] * m.sy;
+
+      const eRx = m.fx(q[4]), eRy = m.fy(q[5]);
+      const eLx = m.fx(q[6]), eLy = m.fy(q[7]);
+      const nX  = m.fx(q[8]), nY  = m.fy(q[9]);
+      const mRx = m.fx(q[10]), mRy = m.fy(q[11]);
+      const mLx = m.fx(q[12]), mLy = m.fy(q[13]);
+
+      const roll = Math.atan2(eLy - eRy, eLx - eRx);
+      const eyeMidY = (eRy + eLy) / 2, mouthMidY = (mRy + mLy) / 2;
+      const ratio = (nY - eyeMidY) / Math.max(1, mouthMidY - eyeMidY);
+
+      const yaw = clamp(q[14] * 1.15, -0.85, 0.85);
+      const pitch = clamp((ratio - 0.55) * 2.0, -0.5, 0.5);
+
+      const cx = bx + bw / 2;
+      const cy = by + bh / 2 - bh * 0.10;
+      const rx = bw * 0.62;
+      const ry = bh * 0.80;
+
+      mctx.save();
+      mctx.globalAlpha = trk.presence;
+
+      // sapuan garis scan (naik-turun di sepanjang wajah)
+      if (scanning) {
+        scanPhase = t * 0.0021;
+        const k = 0.5 + 0.5 * Math.sin(scanPhase);
+        scanLineY = (cy - ry) + k * (2 * ry);
+      }
+
+      drawMesh(mctx, {
+        cx: cx, cy: cy, rx: rx, ry: ry,
+        roll: roll, yaw: yaw, pitch: pitch,
+        c1: col.c1, c2: col.c2,
+        alpha: 1, scanY: scanLineY, lw: 1 * dpr,
+      });
+
+      // segitiga mata-hidung-mulut + titik landmark
+      mctx.strokeStyle = rgba(col.c1, 0.7);
+      mctx.lineWidth = 1 * dpr;
+      mctx.beginPath();
+      mctx.moveTo(eRx, eRy); mctx.lineTo(eLx, eLy); mctx.lineTo(nX, nY); mctx.closePath();
+      mctx.moveTo(nX, nY); mctx.lineTo(mRx, mRy); mctx.lineTo(mLx, mLy); mctx.closePath();
+      mctx.stroke();
+
+      const pulse = 0.5 + 0.5 * Math.sin(t * 0.006);
+      [[eRx, eRy], [eLx, eLy], [nX, nY], [mRx, mRy], [mLx, mLy]].forEach((p) => {
+        mctx.fillStyle = rgba(col.c1, 1);
+        mctx.beginPath(); mctx.arc(p[0], p[1], 2.6 * dpr, 0, Math.PI * 2); mctx.fill();
+        mctx.strokeStyle = rgba(col.c1, 0.35 + 0.35 * pulse);
+        mctx.lineWidth = 1 * dpr;
+        mctx.beginPath(); mctx.arc(p[0], p[1], (5 + 3 * pulse) * dpr, 0, Math.PI * 2); mctx.stroke();
+      });
+
+      // kurung pendeteksi di sekeliling wajah
+      const pad = bw * 0.14;
+      drawBrackets(mctx, bx - pad, by - pad * 1.6, bw + pad * 2, bh + pad * 2.4,
+                   rgba(col.c1, 0.95), Math.min(bw, bh) * 0.16, 2 * dpr);
+
+      mctx.restore();
+    }
+
+    if (trk.presence < 0.97) {
+      mctx.save();
+      mctx.globalAlpha = 1 - trk.presence;
+      drawGuide(mctx, w, h, dpr, t);
+      mctx.restore();
+    }
+
+    // garis laser horizontal yang menyapu seluruh lebar kamera
+    if (scanning) {
+      const y = scanLineY !== null ? scanLineY : h * (0.5 + 0.35 * Math.sin(t * 0.0021));
+      const g = mctx.createLinearGradient(0, 0, w, 0);
+      g.addColorStop(0, 'rgba(34,211,238,0)');
+      g.addColorStop(0.25, rgba(col.c1, 0.9));
+      g.addColorStop(0.5, 'rgba(235,250,255,1)');
+      g.addColorStop(0.75, rgba(col.c2, 0.9));
+      g.addColorStop(1, 'rgba(139,92,246,0)');
+      mctx.save();
+      mctx.shadowColor = rgba(col.c1, 1);
+      mctx.shadowBlur = 16 * dpr;
+      mctx.fillStyle = g;
+      mctx.fillRect(0, y - 1.5 * dpr, w, 3 * dpr);
+      mctx.restore();
+    }
+
+    // petunjuk di bawah kamera
+    let hint = '';
+    if (trk.ok && !visible && stream) hint = 'Wajah belum terdeteksi — hadapkan wajah ke kamera';
+    if (els.camHint.textContent !== hint) els.camHint.textContent = hint;
+  }
+
+  // ---- kepala mini (panel kiri & kanan)
+  function renderHead(cv, t, opts) {
+    const f = fitCanvas(cv);
+    const c = cv.getContext('2d');
+    const w = f.w, h = f.h, dpr = f.dpr;
+    c.clearRect(0, 0, w, h);
+
+    // alas hologram
+    const bx = w / 2, by = h * 0.90;
+    c.save();
+    for (let i = 0; i < 3; i++) {
+      c.strokeStyle = rgba(opts.c1, 0.55 - i * 0.13);
+      c.lineWidth = 1.4 * dpr;
+      c.beginPath();
+      c.ellipse(bx, by, w * (0.20 + i * 0.09), h * (0.045 + i * 0.016), 0, 0, Math.PI * 2);
+      c.stroke();
+    }
+    c.restore();
+
+    // leher + bahu sederhana
+    c.save();
+    c.strokeStyle = rgba(opts.c1, 0.4);
+    c.lineWidth = 1 * dpr;
+    c.beginPath();
+    c.moveTo(w * 0.42, h * 0.62); c.lineTo(w * 0.40, h * 0.76);
+    c.moveTo(w * 0.58, h * 0.62); c.lineTo(w * 0.60, h * 0.76);
+    c.moveTo(w * 0.22, h * 0.86); c.quadraticCurveTo(w * 0.5, h * 0.66, w * 0.78, h * 0.86);
+    c.stroke();
+    c.restore();
+
+    drawMesh(c, {
+      cx: w / 2, cy: h * 0.38, rx: h * 0.27, ry: h * 0.36,
+      roll: 0, yaw: opts.yaw, pitch: 0,
+      c1: opts.c1, c2: opts.c2, alpha: opts.alpha, scanY: opts.scanY, lw: 1 * dpr,
+    });
+  }
+
+  // ---- gelombang suara (panel kiri)
+  function renderWave(t) {
+    const cv = els.wave;
+    const f = fitCanvas(cv);
+    const c = cv.getContext('2d');
+    const w = f.w, h = f.h, dpr = f.dpr;
+    c.clearRect(0, 0, w, h);
+
+    const bars = 64;
+    const gap = w / bars;
+    const spec = Voice.spectrum();
+    const speaking = Voice.isSpeaking();
+    const active = busy || speaking;
+
+    const g = c.createLinearGradient(0, 0, w, 0);
+    g.addColorStop(0, rgba(col.c1, 1));
+    g.addColorStop(1, rgba(col.c2, 1));
+    c.fillStyle = g;
+
+    for (let i = 0; i < bars; i++) {
+      let v;
+      if (spec && speaking) {
+        const idx = Math.min(spec.length - 1, Math.floor(Math.pow(i / bars, 1.4) * spec.length * 0.75));
+        v = spec[idx] / 255;
+      } else if (speaking) {
+        v = 0.25 + 0.55 * Math.abs(Math.sin(t * 0.012 + i * 0.7) * Math.sin(t * 0.007 + i * 0.31));
+      } else if (active) {
+        v = 0.10 + 0.18 * Math.abs(Math.sin(t * 0.004 + i * 0.45));
+      } else {
+        v = 0.04 + 0.06 * Math.abs(Math.sin(t * 0.0015 + i * 0.5));
+      }
+      // bentuk lonceng supaya bagian tengah lebih tinggi
+      const env = 0.35 + 0.65 * Math.sin(Math.PI * (i + 0.5) / bars);
+      const bh = Math.max(2 * dpr, v * env * h);
+      c.globalAlpha = 0.85;
+      c.fillRect(i * gap + gap * 0.18, (h - bh) / 2, gap * 0.64, bh);
+    }
+    c.globalAlpha = 1;
+  }
+
+  // ---- FPS nyata (frame render browser)
+  let fpsFrames = 0, fpsLast = performance.now();
+  function tickFps(now) {
+    fpsFrames += 1;
+    if (now - fpsLast >= 500) {
+      const fps = Math.round(fpsFrames * 1000 / (now - fpsLast));
+      els.fpsNum.textContent = String(fps);
+      els.fpsBar.style.width = Math.min(100, Math.round(fps / 60 * 100)) + '%';
+      fpsFrames = 0; fpsLast = now;
+    }
+  }
+
+  // ---- hasil analisis (panel kanan)
+  const result = { state: 'idle', yaw: 0 };   // idle | scanning | ok | bad
+
+  function loop(t) {
+    tickFps(t);
+    renderMain(t);
+
+    const scanning = camState === 'scanning';
+    const userYaw = trk.cur && trk.presence > 0.3 ? clamp(trk.cur[14] * 1.15, -0.85, 0.85) : 0;
+
+    // kiri: kepala berputar pelan, makin aktif saat scan
+    renderHead(els.headL, t, {
+      yaw: Math.sin(t * (scanning ? 0.0012 : 0.0006)) * 0.55 + userYaw * 0.3,
+      c1: col.c1, c2: col.c2, alpha: 0.95,
+      scanY: scanning ? (0.5 + 0.5 * Math.sin(t * 0.0021)) * 2 * (els.headL.clientHeight * 0.36) * (window.devicePixelRatio || 1) + els.headL.clientHeight * 0.02 * (window.devicePixelRatio || 1) : null,
+    });
+
+    // kanan: mengikuti arah kepala pengguna; warna mengikuti hasil
+    let rc1 = [90, 120, 190], rc2 = [110, 90, 180], ra = 0.6;
+    if (result.state === 'scanning') { rc1 = [34, 211, 238]; rc2 = [168, 85, 247]; ra = 0.9; }
+    if (result.state === 'ok')      { rc1 = [52, 211, 153]; rc2 = [16, 185, 129]; ra = 1; }
+    if (result.state === 'bad')     { rc1 = [248, 113, 113]; rc2 = [239, 68, 68]; ra = 1; }
+    renderHead(els.headR, t, { yaw: userYaw, c1: rc1, c2: rc2, alpha: ra, scanY: null });
+
+    renderWave(t);
+    requestAnimationFrame(loop);
+  }
+
+  // ===================================================== PROGRES & PANEL HASIL
+
+  let shownPct = 0, targetPct = 0, pctRaf = 0;
+
+  function setProgress(p, instant) {
+    targetPct = clamp(p, 0, 100);
+    els.bar.style.width = targetPct + '%';
+    if (instant) { shownPct = targetPct; els.pct.textContent = Math.round(shownPct) + '%'; return; }
+    if (!pctRaf) {
+      const step = () => {
+        shownPct += (targetPct - shownPct) * 0.2;
+        if (Math.abs(targetPct - shownPct) < 0.5) shownPct = targetPct;
+        els.pct.textContent = Math.round(shownPct) + '%';
+        pctRaf = shownPct === targetPct ? 0 : requestAnimationFrame(step);
+      };
+      pctRaf = requestAnimationFrame(step);
+    }
+  }
+
+  function setScanLabel(text, kind) {
+    els.scanLabel.textContent = text;
+    els.scanLabel.className = 'label' + (kind ? ' ' + kind : '');
+  }
+
+  // fase 0..3 -> Detecting / Analyzing / Verifying / Processing ; -1 = reset ; 4 = semua selesai
+  function setPhase(n) {
+    els.steps.forEach((li, i) => {
+      li.className = n < 0 ? '' : (i < n ? 'done' : (i === n ? 'active' : ''));
+    });
+  }
+
+  function setResult(state, data) {
+    result.state = state;
+    els.badge.className = 'badge';
+    els.simVal.className = 'val';
+    els.simVal.style.color = '';
+
+    if (state === 'idle') {
+      els.simVal.textContent = '--';
+      els.badgeIc.textContent = '•';
+      els.badgeTxt.textContent = 'Menunggu scan';
+      els.userLine.innerHTML = '&nbsp;';
+      return;
+    }
+
+    if (state === 'scanning') {
+      els.simVal.textContent = '…';
+      els.badgeIc.textContent = '…';
+      els.badgeTxt.textContent = 'Menganalisis';
+      els.userLine.innerHTML = '&nbsp;';
+      return;
+    }
+
+    const sim = data && typeof data.similarity === 'number' ? data.similarity : null;
+    const simText = sim === null ? '--' : (Math.max(0, sim) * 100).toFixed(1) + '%';
+
+    if (state === 'ok') {
+      els.badge.className = 'badge ok';
+      els.badgeIc.textContent = '✓';
+      if (MODE === 'enroll') {
+        els.simVal.textContent = 'Tersimpan';
+        els.simVal.className = 'val small';
+        els.badgeTxt.textContent = 'Terdaftar';
+        els.userLine.textContent = 'Data angka wajah (bukan foto)';
+      } else {
+        els.simVal.textContent = simText;
+        els.badgeTxt.textContent = 'Match';
+        els.userLine.textContent = data && data.user ? 'User: ' + data.user : '';
+      }
+      return;
+    }
+
+    // gagal
+    els.badge.className = 'badge bad';
+    els.badgeIc.textContent = '✕';
+    els.simVal.textContent = (sim === null || MODE === 'enroll') ? '--' : simText;
+    els.simVal.style.color = 'var(--bad)';
+    els.badgeTxt.textContent = MODE === 'enroll' ? 'Gagal' : 'No Match';
+    els.userLine.innerHTML = '&nbsp;';
+  }
+
+  // Cue suara berdasarkan perubahan instruksi di PLAN.
+  function cueFor(i) {
+    const cur = PLAN.steps[i], prev = i > 0 ? PLAN.steps[i - 1] : null;
+    if (i === 1) return 'detect';
+    if (cur !== prev && i > 0) {
+      if (/^Tengok|^Sekarang tengok/.test(cur)) return 'turn';
+      if (/^Kembali/.test(cur)) return 'back';
+    }
+    if (!LIVENESS && MODE !== 'enroll' && i === Math.floor(PLAN.steps.length / 2)) return 'analyze';
+    return null;
+  }
+
+  // ============================================ TRANSISI MASUK (setelah scan berhasil)
+  // Panel meluncur keluar, kamera membesar & memudar, ledakan cincin + partikel
+  // dari tengah kamera, lalu logo + "ACCESS GRANTED" dan layar memudar ke gelap.
+
+  function playEnterTransition(data) {
+    return new Promise((resolve) => {
+      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const enter = $('enter');
+
+      $('eTitle').textContent = MODE === 'enroll' ? 'FACE REGISTERED' : 'ACCESS GRANTED';
+      $('eSub').textContent = MODE === 'enroll'
+        ? 'Welcome to CLAY'
+        : (data && data.user ? 'Welcome back, ' + data.user : 'Welcome back');
+
+      if (reduce) {
+        enter.classList.add('on');
+        setTimeout(() => { enter.classList.add('out'); setTimeout(resolve, 500); }, 700);
+        return;
+      }
+
+      // titik pusat ledakan = tengah kamera
+      const r = els.cam.getBoundingClientRect();
+      const ox = r.left + r.width / 2, oy = r.top + r.height / 2;
+
+      els.stage.classList.add('leaving');
+      enter.classList.add('on');
+
+      const cv = $('fx');
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      cv.width = Math.round(window.innerWidth * dpr);
+      cv.height = Math.round(window.innerHeight * dpr);
+      const c = cv.getContext('2d');
+      c.scale(dpr, dpr);
+
+      const maxR = Math.hypot(window.innerWidth, window.innerHeight) * 0.6;
+      const palette = [[52, 211, 153], [34, 211, 238], [59, 130, 246], [139, 92, 246], [217, 70, 239]];
+      const parts = [];
+      for (let i = 0; i < 110; i++) {
+        const a = Math.random() * Math.PI * 2;
+        parts.push({
+          a: a,
+          v: 260 + Math.random() * 760,
+          life: 0.8 + Math.random() * 0.9,
+          size: 1 + Math.random() * 2.2,
+          col: palette[Math.floor(Math.random() * palette.length)],
+          d0: Math.random() * 0.12,
+        });
+      }
+
+      const start = performance.now();
+      const BURST_AT = 0.45;            // detik: saat kamera mulai membesar
+
+      function frame(now) {
+        const t = (now - start) / 1000 - BURST_AT;
+        c.clearRect(0, 0, window.innerWidth, window.innerHeight);
+
+        if (t > 0) {
+          // cincin kejut
+          for (let k = 0; k < 3; k++) {
+            const tk = t - k * 0.14;
+            if (tk < 0 || tk > 1.3) continue;
+            const p = tk / 1.3;
+            const ease = 1 - Math.pow(1 - p, 3);
+            const rad = 40 + ease * maxR;
+            const col = palette[k + 1];
+            c.beginPath();
+            c.arc(ox, oy, rad, 0, Math.PI * 2);
+            c.strokeStyle = 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',' + (0.75 * (1 - p)) + ')';
+            c.lineWidth = 3 - k * 0.7;
+            c.shadowColor = 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',1)';
+            c.shadowBlur = 18;
+            c.stroke();
+          }
+          c.shadowBlur = 0;
+
+          // partikel memancar (garis jejak)
+          parts.forEach((q) => {
+            const tq = t - q.d0;
+            if (tq < 0 || tq > q.life) return;
+            const p = tq / q.life;
+            const dist = q.v * (1 - Math.pow(1 - p, 2)) * 0.9;
+            const x = ox + Math.cos(q.a) * dist, y = oy + Math.sin(q.a) * dist;
+            const tail = Math.min(dist, 26 * (1 - p) + 4);
+            c.strokeStyle = 'rgba(' + q.col[0] + ',' + q.col[1] + ',' + q.col[2] + ',' + (1 - p) + ')';
+            c.lineWidth = q.size;
+            c.lineCap = 'round';
+            c.beginPath();
+            c.moveTo(x - Math.cos(q.a) * tail, y - Math.sin(q.a) * tail);
+            c.lineTo(x, y);
+            c.stroke();
+          });
+        }
+
+        if (t < 2.2) requestAnimationFrame(frame);
+        else c.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      }
+      requestAnimationFrame(frame);
+
+      // ---- grid & garis cahaya (terowongan neon) di belakang logo
+      const gcv = $('egrid');
+      gcv.width = Math.round(window.innerWidth * dpr);
+      gcv.height = Math.round(window.innerHeight * dpr);
+      const g = gcv.getContext('2d');
+      g.scale(dpr, dpr);
+      const GW = window.innerWidth, GH = window.innerHeight;
+
+      const streaks = [];
+      for (let i = 0; i < 34; i++) {
+        const horiz = Math.random() < 0.65;
+        streaks.push({
+          horiz: horiz,
+          pos: Math.random(),                      // posisi tegak lurus arah gerak (0..1)
+          phase: Math.random(),
+          speed: 0.45 + Math.random() * 1.1,       // layar per detik
+          len: 90 + Math.random() * 280,
+          dir: Math.random() < 0.5 ? 1 : -1,
+          col: palette[Math.floor(Math.random() * 4)],
+          w: 1 + Math.random() * 1.6,
+        });
+      }
+
+      let gOff = 0, gLast = performance.now();
+
+      function gridFrame(now) {
+        const t = (now - start) / 1000;
+        const dt = Math.min(0.05, (now - gLast) / 1000);
+        gLast = now;
+
+        g.clearRect(0, 0, GW, GH);
+
+        // intensitas: muncul 0.5-1.2 dtk, memudar 2.7-3.2 dtk
+        const env = clamp((t - 0.5) / 0.7, 0, 1) * (1 - clamp((t - 2.7) / 0.5, 0, 1));
+
+        if (env > 0.01) {
+          // kecepatan naik seperti warp
+          gOff += dt * (0.35 + Math.pow(Math.max(0, t - 0.7), 1.5) * 0.9);
+
+          const cx = GW / 2, hy = GH * 0.5;
+          const N = 14;
+
+          [1, -1].forEach((side) => {             // 1 = lantai, -1 = langit-langit
+            const edge = side === 1 ? GH : 0;
+            const span = Math.abs(edge - hy);
+
+            // garis melintang (bergerak mendekat)
+            for (let k = 0; k < N; k++) {
+              const p = ((k + gOff) % N) / N;
+              const y = hy + side * span * Math.pow(p, 2.3);
+              const a = env * Math.pow(p, 0.9) * 0.85;
+              g.strokeStyle = side === 1 ? 'rgba(34,211,238,' + a + ')' : 'rgba(139,92,246,' + a + ')';
+              g.lineWidth = 0.6 + p * 1.6;
+              g.beginPath(); g.moveTo(0, y); g.lineTo(GW, y); g.stroke();
+            }
+
+            // garis membujur menuju titik hilang
+            const gr = g.createLinearGradient(0, hy, 0, edge);
+            const c0 = side === 1 ? '34,211,238' : '139,92,246';
+            gr.addColorStop(0, 'rgba(' + c0 + ',0)');
+            gr.addColorStop(1, 'rgba(' + c0 + ',' + (0.7 * env) + ')');
+            g.strokeStyle = gr;
+            g.lineWidth = 1.2;
+            const M = 14, spread = GW * 0.16;
+            g.shadowColor = 'rgba(' + c0 + ',0.9)';
+            g.shadowBlur = 8;
+            g.beginPath();
+            for (let i = -M; i <= M; i++) {
+              g.moveTo(cx, hy);
+              g.lineTo(cx + i * spread * 0.55, edge);
+            }
+            g.stroke();
+            g.shadowBlur = 0;
+          });
+
+          // cakrawala bercahaya
+          const hg = g.createLinearGradient(0, 0, GW, 0);
+          hg.addColorStop(0, 'rgba(34,211,238,0)');
+          hg.addColorStop(0.5, 'rgba(235,252,255,' + env + ')');
+          hg.addColorStop(1, 'rgba(139,92,246,0)');
+          g.save();
+          g.shadowColor = 'rgba(34,211,238,1)';
+          g.shadowBlur = 22;
+          g.fillStyle = hg;
+          g.fillRect(0, hy - 1.2, GW, 2.4);
+          g.restore();
+
+          // sapuan kolom cahaya (kiri -> kanan), sekali
+          const sp = (t - 0.9) / 1.3;
+          if (sp > 0 && sp < 1) {
+            const sx = GW * (1 - Math.pow(1 - sp, 2));
+            const sg = g.createLinearGradient(sx - 140, 0, sx + 6, 0);
+            sg.addColorStop(0, 'rgba(34,211,238,0)');
+            sg.addColorStop(1, 'rgba(190,245,255,' + (0.28 * env) + ')');
+            g.fillStyle = sg;
+            g.fillRect(sx - 140, 0, 146, GH);
+            g.fillStyle = 'rgba(235,252,255,' + (0.9 * env) + ')';
+            g.fillRect(sx, 0, 1.5, GH);
+          }
+
+          // garis cahaya melesat
+          streaks.forEach((q) => {
+            const run = ((t * q.speed + q.phase) % 1);
+            const along = (q.horiz ? GW : GH) + q.len;
+            let d = run * along;
+            if (q.dir < 0) d = along - d;
+            const head = d - q.len * 0.0;
+            const x0 = q.horiz ? head : q.pos * GW;
+            const y0 = q.horiz ? q.pos * GH : head;
+            const tx = q.horiz ? -q.dir * q.len : 0;
+            const ty = q.horiz ? 0 : -q.dir * q.len;
+            const sg = g.createLinearGradient(x0, y0, x0 + tx, y0 + ty);
+            sg.addColorStop(0, 'rgba(' + q.col[0] + ',' + q.col[1] + ',' + q.col[2] + ',' + (0.95 * env) + ')');
+            sg.addColorStop(1, 'rgba(' + q.col[0] + ',' + q.col[1] + ',' + q.col[2] + ',0)');
+            g.strokeStyle = sg;
+            g.lineWidth = q.w;
+            g.lineCap = 'round';
+            g.shadowColor = 'rgba(' + q.col[0] + ',' + q.col[1] + ',' + q.col[2] + ',1)';
+            g.shadowBlur = 10;
+            g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + tx, y0 + ty); g.stroke();
+          });
+          g.shadowBlur = 0;
+        }
+
+        if (t < 3.4) requestAnimationFrame(gridFrame);
+        else g.clearRect(0, 0, GW, GH);
+      }
+      requestAnimationFrame(gridFrame);
+
+      // layar memudar ke gelap lalu selesai (animasi CSS ~2.6 dtk total)
+      setTimeout(() => enter.classList.add('out'), 2750);
+      setTimeout(resolve, 3300);
+    });
+  }
+
+  // ------------------------------------------------------------------ scan
+
+  async function runScan() {
+    if (busy) return;
+
+    // Kamera belum/tidak aktif -> cukup muat ulang halaman untuk mencoba lagi.
+    if (!stream) { window.location.reload(); return; }
+
+    busy = true;
+    stopVoiceTrigger();
+    Voice.unlock();
+
+    els.btn.hidden = true;
+    setProgress(0, true);
+    setPhase(0);
+    setResult('scanning');
+    setCam('scanning');
+    setScanLabel('Scanning wajah…');
+
+    const frames = [];
+    const total = PLAN.steps.length;
+
+    try {
+      Voice.say(MODE === 'enroll' ? 'enroll_start' : 'start');
+
+      // Hitung mundur singkat supaya user siap.
+      for (let n = 2; n >= 1; n--) {
+        setStatus('Bersiap… ' + n);
+        await sleep(600);
+      }
+
+      for (let i = 0; i < total; i++) {
+        setStatus(PLAN.steps[i]);
+
+        const cue = cueFor(i);
+        if (cue) Voice.say(cue);
+
+        const blob = await grabFrame();
+        if (blob) frames.push(blob);
+
+        const p = Math.round(((i + 1) / total) * 85);
+        setProgress(p);
+        setPhase(p < 28 ? 0 : (p < 56 ? 1 : (p < 80 ? 2 : 3)));
+
+        await sleep(PLAN.interval);
+      }
+
+      setStatus('Memeriksa wajah…');
+      setScanLabel('Memeriksa wajah…');
+      setPhase(3);
+      setProgress(92);
+      Voice.say(MODE === 'enroll' ? 'analyze' : 'verify');
+
+      serverPhase = true;
+
+      const form = new FormData();
+      frames.forEach((blob, idx) => form.append('frames', blob, 'f' + idx + '.jpg'));
+      form.append('next', NEXT_URL);
+
+      const res = await fetch(API_URL, { method: 'POST', body: form });
+      let data = {};
+      try { data = await res.json(); } catch (e) { /* biarkan kosong */ }
+
+      serverPhase = false;
+
+      if (res.ok && data.ok) {
+        setProgress(100);
+        setPhase(4);
+        setCam('success');
+        setResult('ok', data);
+        setScanLabel(MODE === 'enroll' ? 'Wajah terdaftar' : 'Wajah cocok', 'ok');
+        setStatus(MODE === 'enroll' ? 'Wajah terdaftar. Membuka CLAY…' : 'Cocok. Membuka CLAY…', 'ok');
+
+        // Penanda tab ini sudah lolos scan (dipakai halaman utama).
+        try { sessionStorage.setItem('clay_tab_ok', '1'); } catch (e) {}
+
+        // Transisi masuk berjalan bersamaan dengan suara; pindah halaman setelah
+        // keduanya selesai (suara maks 4 dtk supaya tidak menggantung).
+        const speech = Voice.say(MODE === 'enroll' ? 'enroll_ok' : 'ok', true);
+        const intro = playEnterTransition(data);
+        await Promise.all([intro, Promise.race([speech, sleep(4000)])]);
+
+        stopCamera();
+        window.location.replace(data.next || '/');
+        return;
+      }
+
+      if (data.code === 'reverify') {
+        window.location.replace('/unlock?next=/enroll&reverify=1');
+        return;
+      }
+
+      setCam('failed');
+      setProgress(0, true);
+      setPhase(-1);
+      setResult('bad', data);
+      setScanLabel(data.code === 'mismatch' || data.code === 'liveness' ? 'Akses ditolak' : 'Scan belum berhasil', 'bad');
+      setStatus(data.error || 'Verifikasi gagal. Coba lagi.', 'bad');
+      Voice.say(data.code === 'mismatch' || data.code === 'liveness' ? 'fail' : 'error', true);
+
+      if (data.retry_after && data.retry_after > 0) {
+        startLockCountdown(data.retry_after);
+      } else {
+        showButton('Coba lagi', true);
+      }
+
+    } catch (err) {
+      serverPhase = false;
+      setCam('failed');
+      setProgress(0, true);
+      setPhase(-1);
+      setResult('bad', {});
+      setScanLabel('Terjadi kesalahan', 'bad');
+      setStatus('Terjadi kesalahan: ' + (err && err.message ? err.message : err), 'bad');
+      Voice.say('error', true);
+      showButton('Coba lagi', true);
+
+    } finally {
+      serverPhase = false;
+      busy = false;
+      if (MODE === 'unlock' && !els.btn.hidden) { startVoiceTrigger(); }
+    }
+  }
+
+  // ------------------------------------------------- perintah suara "scan"
+  // Hanya di halaman buka (unlock). Pengenalan suara memakai layanan bawaan
+  // browser; kalau tidak tersedia / izin ditolak, cukup pakai tombolnya.
+
+  const SpeechCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let voiceRec = null;
+  let voiceWanted = false;
+
+  function startVoiceTrigger() {
+    if (!SpeechCtor || MODE !== 'unlock' || voiceRec) return;
+
+    voiceWanted = true;
+    const rec = new SpeechCtor();
+    rec.lang = 'id-ID';
+    rec.continuous = true;
+    rec.interimResults = false;
+
+    rec.onstart = () => {
+      document.getElementById('voiceHint').hidden = false;
+      els.micDot.classList.add('on');
+      refreshMicLabel();
+    };
+
+    rec.onresult = (e) => {
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const heard = (e.results[i][0].transcript || '').toLowerCase();
+        if (/\b(scan|skan|scen|sken|pindai|mulai)\b/.test(heard)) {
+          if (!busy && !els.btn.hidden && !els.btn.disabled) runScan();
+          return;
+        }
+      }
+    };
+
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        voiceWanted = false;
+        document.getElementById('voiceHint').hidden = true;
+        els.micDot.classList.remove('on');
+      }
+    };
+
+    rec.onend = () => {
+      voiceRec = null;
+      els.micDot.classList.remove('on');
+      if (voiceWanted && !busy) { setTimeout(startVoiceTrigger, 500); }
+    };
+
+    voiceRec = rec;
+    try { rec.start(); } catch (err) { voiceRec = null; }
+  }
+
+  function stopVoiceTrigger() {
+    voiceWanted = false;
+    document.getElementById('voiceHint').hidden = true;
+    els.micDot.classList.remove('on');
+    if (voiceRec) { try { voiceRec.abort(); } catch (err) {} voiceRec = null; }
+  }
+
+  function startLockCountdown(seconds) {
+    clearInterval(countdownTimer);
+    let left = seconds;
+
+    const tick = () => {
+      if (left <= 0) {
+        clearInterval(countdownTimer);
+        setCam('');
+        setStatus('');
+        setResult('idle');
+        setScanLabel('Siap memindai wajah…');
+        showButton('Scan wajah', true);
+        return;
+      }
+      setStatus('Terkunci sementara. Coba lagi dalam ' + left + ' detik.', 'bad');
+      showButton('Terkunci (' + left + ' dtk)', false);
+      left -= 1;
+    };
+
+    tick();
+    countdownTimer = setInterval(tick, 1000);
+  }
+
+  // ------------------------------------------------------------------ init
+
+  els.btn.addEventListener('click', runScan);
+
+  (async function init() {
+    requestAnimationFrame(loop);
+    refreshMicLabel();
+
+    // Siapkan suara CLAY di latar belakang (urut sesuai kebutuhan).
+    Voice.preload(MODE === 'enroll'
+      ? ['enroll_start', 'detect', 'turn', 'back', 'analyze', 'enroll_ok', 'error']
+      : ['start', 'detect', 'turn', 'back', 'analyze', 'verify', 'ok', 'fail', 'error']);
+
+    try {
+      // Cek lockout lebih dulu, supaya kamera tidak dinyalakan percuma.
+      try {
+        const st = await (await fetch('/api/face/status')).json();
+        if (MODE === 'unlock' && st.locked_for > 0) {
+          startLockCountdown(st.locked_for);
+        }
+      } catch (e) { /* abaikan */ }
+
+      await startCamera();
+      setTimeout(trackTick, 200);
+
+      if (!els.btn.disabled && els.btn.hidden) {
+        if (MODE === 'enroll') {
+          setStatus('Kamera siap. Tekan tombol di bawah, lalu ikuti instruksinya.');
+          showButton('Mulai daftarkan wajah', true);
+        } else {
+          setStatus('Kamera siap. Tekan tombol Scan wajah, atau ucapkan “scan”.');
+          showButton('Scan wajah', true);
+        }
+      }
+
+      if (MODE === 'unlock') { startVoiceTrigger(); }
+
+    } catch (err) {
+      setCam('failed');
+      els.placeholder.style.display = 'flex';
+      els.placeholder.textContent = 'Kamera tidak aktif';
+      setStatus(err.message, 'bad');
+      showButton('Coba lagi', true);
+    }
+  })();
+
+  window.addEventListener('pagehide', () => { stopCamera(); Voice.stopAll(); });
+})();
+</script>
+</body>
+</html>

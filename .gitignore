@@ -1,0 +1,47 @@
+# Secrets - JANGAN PERNAH commit file ini
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+
+# Database & data user
+data/clay.db
+data/users/
+
+# Uploads & avatar user (biasanya tidak perlu masuk git)
+web/static/uploads/
+web/static/avatars/
+
+# Logs
+logs/*.log
+
+# Model TTS besar (opsional - unduh terpisah kalau perlu)
+# models/*.onnx
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Face ID: data biometrik + model unduhan
+data/face/
+data/.secret_key
+models/face/
+logs/face_access.log
+
+# Tambahan
+scripts/_debug_*.jpg
+data/
+workspace/
+models/*.onnx
+archive/
+.pytest_cache/

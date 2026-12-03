@@ -1,0 +1,3068 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mode Developer - CLAY AI</title>
+<link rel="icon" href="{{ url_for('static', filename='logo.png') }}">
+<style>
+
+  :root {
+    --bg:            #05070d;
+    --bg-panel:      #0b0f1a;
+    --bg-rail:       #060810;
+    --bg-sidebar:    #080b14;
+    --bg-bubble-ai:  #10152280;
+    --bg-bubble-me:  #161c2b;
+    --border:        #1e2536;
+    --text:          #e8eaf2;
+    --text-dim:      #7b8299;
+    --cyan:          #22d3ee;
+    --blue:          #3b82f6;
+    --violet:        #8b5cf6;
+    --magenta:       #d946ef;
+    --gradient: linear-gradient(100deg, var(--cyan) 0%, var(--blue) 35%, var(--violet) 68%, var(--magenta) 100%);
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  body {
+    background-image:
+      radial-gradient(circle at 15% 0%, rgba(34,211,238,0.08), transparent 45%),
+      radial-gradient(circle at 85% 100%, rgba(217,70,239,0.08), transparent 45%);
+  }
+
+  .shell { display: flex; height: 100vh; }
+
+  /* ===================================== */
+  /* MODE RAIL (paling kiri)                */
+  /* ===================================== */
+
+  .rail {
+    width: 84px;
+    flex-shrink: 0;
+    background: var(--bg-rail);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px 8px;
+    gap: 8px;
+  }
+
+  .rail img.logo { width: 30px; height: 30px; border-radius: 7px; margin-bottom: 10px; }
+
+  .rail-btn {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 10px 4px;
+    border-radius: 12px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 10.5px;
+    text-align: center;
+    cursor: pointer;
+    line-height: 1.2;
+  }
+
+  .rail-btn .ico { font-size: 18px; }
+
+  .rail-btn:hover { background: var(--bg-panel); color: var(--text); }
+
+  .rail-btn.active {
+    background: rgba(139,92,246,0.15);
+    border-color: var(--violet);
+    color: var(--text);
+  }
+
+  .rail-spacer { flex: 1; }
+
+  .rail-bottom-btn {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 9px 4px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--bg-panel);
+    color: var(--text-dim);
+    font-size: 10px;
+    text-decoration: none;
+    text-align: center;
+    cursor: pointer;
+  }
+
+  .rail-bottom-btn:hover { color: var(--text); border-color: var(--violet); }
+
+  /* ===================================== */
+  /* MODE CHAT: sidebar + panel             */
+  /* ===================================== */
+
+  .mode-panel { display: none; flex: 1; min-width: 0; }
+  .mode-panel.visible { display: flex; }
+
+  .conv-sidebar {
+    width: 250px;
+    flex-shrink: 0;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 16px 12px;
+  }
+
+  .conv-sidebar h3 {
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-dim);
+    margin: 4px 4px 12px;
+  }
+
+  .new-chat-btn {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    width: 100%; padding: 10px 12px;
+    border: 1px solid var(--border); border-radius: 10px;
+    background: var(--bg-panel); color: var(--text);
+    font-size: 13.5px; font-weight: 600; cursor: pointer;
+    margin-bottom: 14px; transition: border-color 0.15s;
+  }
+  .new-chat-btn:hover { border-color: var(--violet); }
+
+  .conv-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+  .conv-list::-webkit-scrollbar { width: 6px; }
+  .conv-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
+
+  .conv-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 9px 10px; border-radius: 9px; cursor: pointer;
+    font-size: 13px; color: var(--text-dim); border: 1px solid transparent;
+  }
+  .conv-item:hover { background: var(--bg-panel); color: var(--text); }
+  .conv-item.active { background: var(--bg-panel); border-color: var(--violet); color: var(--text); }
+  .conv-item .conv-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .conv-item .conv-del { opacity: 0; color: var(--text-dim); font-size: 13px; padding: 2px 5px; border-radius: 6px; }
+  .conv-item:hover .conv-del { opacity: 1; }
+  .conv-item .conv-del:hover { color: #fca5a5; background: rgba(239,68,68,0.12); }
+  .conv-empty { color: var(--text-dim); font-size: 12.5px; padding: 10px; text-align: center; }
+
+  /* --- Kategori sidebar: Disematkan / Obrolan & Tugas --- */
+  .conv-section-label {
+    display: flex; align-items: center; gap: 5px;
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+    color: var(--text-dim); padding: 10px 10px 4px;
+  }
+  .conv-section-label:first-child { padding-top: 2px; }
+
+  /* --- Menu titik-tiga per chat (Rename / Pin / Hapus) --- */
+  .conv-item .conv-pin-mark { font-size: 11px; opacity: 0.85; flex-shrink: 0; }
+  .conv-item .conv-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+  .conv-item .conv-menu-btn {
+    opacity: 0; color: var(--text-dim); font-size: 14px; line-height: 1;
+    padding: 3px 6px; border-radius: 6px; cursor: pointer; user-select: none;
+  }
+  .conv-item:hover .conv-menu-btn,
+  .conv-item.menu-open .conv-menu-btn { opacity: 1; }
+  .conv-item .conv-menu-btn:hover { background: var(--bg-panel); color: var(--text); }
+  .conv-item-wrap { position: relative; }
+  .conv-menu {
+    position: absolute; right: 6px; top: calc(100% - 4px); z-index: 30; min-width: 152px;
+    background: var(--bg-panel, #10131f); border: 1px solid var(--border); border-radius: 10px;
+    padding: 5px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); display: none; flex-direction: column; gap: 1px;
+  }
+  .conv-menu.open { display: flex; }
+  .conv-menu-item {
+    display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 7px;
+    font-size: 12.5px; color: var(--text); cursor: pointer; white-space: nowrap;
+  }
+  .conv-menu-item:hover { background: var(--bg-sidebar); }
+  .conv-menu-item.danger { color: #fca5a5; }
+  .conv-menu-item.danger:hover { background: rgba(239,68,68,0.12); }
+  .conv-title-input {
+    flex: 1; background: var(--bg-sidebar); border: 1px solid var(--violet); border-radius: 6px;
+    color: var(--text); font-size: 13px; padding: 3px 6px; outline: none; min-width: 0;
+  }
+
+  .chat-col { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 18px 22px; border-bottom: 1px solid var(--border);
+    background: rgba(11,15,26,0.7); backdrop-filter: blur(8px);
+  }
+
+  header .title { display: flex; flex-direction: column; line-height: 1.25; }
+  header .title .name {
+    font-size: 16px; font-weight: 700; letter-spacing: 0.4px;
+    background: var(--gradient); -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  header .title .sub { font-size: 11.5px; color: var(--text-dim); }
+
+  .sidebar-toggle-btn {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--bg-panel);
+    color: var(--text);
+    padding: 0;
+    cursor: pointer;
+  }
+
+  .sidebar-toggle-btn:hover { border-color: var(--violet); }
+  .sidebar-toggle-btn svg { width: 17px; height: 17px; stroke: var(--text); }
+
+  .conv-sidebar-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 14;
+    background: rgba(3, 5, 10, 0.6);
+  }
+
+  .conv-sidebar-backdrop.open { display: block; }
+
+  main.chat-log {
+    flex: 1; overflow-y: auto; padding: 22px;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+  main.chat-log::-webkit-scrollbar { width: 8px; }
+  main.chat-log::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
+
+  .empty-state { margin: auto; text-align: center; color: var(--text-dim); max-width: 300px; }
+  .empty-state .glyph { width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 16px; }
+  .empty-state h2 { color: var(--text); font-size: 15px; margin: 0 0 6px; }
+  .empty-state p { font-size: 12.5px; line-height: 1.5; margin: 0; }
+
+  /* ===================================== */
+  /* HEADER STATUS + TOKEN USAGE            */
+  /* (disamakan dengan Chat Biasa)          */
+  /* ===================================== */
+
+  header .title .status {
+    font-size: 12px; color: var(--text-dim);
+    display: flex; align-items: center; gap: 6px;
+  }
+
+  .dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--cyan); box-shadow: 0 0 6px var(--cyan); flex-shrink: 0;
+  }
+  .dot.offline { background: #ef4444; box-shadow: 0 0 6px #ef4444; }
+
+  .token-usage {
+    margin-left: auto; display: flex; align-items: center; gap: 9px;
+    padding: 7px 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--bg-panel); cursor: default; white-space: nowrap;
+  }
+  .token-usage .tu-label { font-size: 11px; color: var(--text-dim); font-weight: 600; letter-spacing: 0.3px; }
+  .token-usage .tu-track { width: 64px; height: 6px; border-radius: 4px; background: #1b2233; overflow: hidden; }
+  .token-usage .tu-fill {
+    height: 100%; width: 0%; border-radius: 4px;
+    background: var(--gradient); transition: width 0.35s ease, background 0.35s ease;
+  }
+  .token-usage.tu-warn .tu-fill { background: linear-gradient(100deg, #f59e0b, #f97316); }
+  .token-usage.tu-danger .tu-fill { background: linear-gradient(100deg, #ef4444, #f43f5e); }
+  .token-usage .tu-pct { font-size: 12.5px; font-weight: 700; color: var(--text); min-width: 34px; text-align: right; }
+
+  @media (max-width: 720px) {
+    .token-usage .tu-label { display: none; }
+    .token-usage .tu-track { width: 42px; }
+  }
+
+  /* ===================================== */
+  /* MODAL KONFIRMASI (pengganti confirm()  */
+  /* bawaan browser -- lebih senada tema)   */
+  /* ===================================== */
+
+  .confirm-overlay {
+    position: fixed; inset: 0; z-index: 100;
+    background: rgba(6,8,16,0.6); backdrop-filter: blur(3px);
+    display: none; align-items: center; justify-content: center;
+    padding: 20px;
+  }
+  .confirm-overlay.open { display: flex; }
+
+  .confirm-modal {
+    width: 100%; max-width: 360px;
+    background: var(--bg-panel); border: 1px solid var(--border);
+    border-radius: 16px; padding: 22px 22px 18px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    animation: confirmPop 0.16s ease;
+  }
+  @keyframes confirmPop {
+    from { opacity: 0; transform: translateY(6px) scale(0.98); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  .confirm-icon {
+    width: 42px; height: 42px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 19px; margin-bottom: 14px;
+    background: rgba(239,68,68,0.12); border: 1px solid rgba(239,68,68,0.3);
+  }
+
+  .confirm-modal h3 { margin: 0 0 8px; font-size: 15.5px; color: var(--text); }
+  .confirm-modal p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-dim); }
+
+  .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  .confirm-btn {
+    padding: 9px 16px; border-radius: 9px; font-size: 13px; font-weight: 600;
+    cursor: pointer; border: 1px solid var(--border); background: transparent; color: var(--text-dim);
+  }
+  .confirm-btn:hover { background: var(--bg-sidebar); color: var(--text); }
+  .confirm-btn.danger {
+    border: none; color: #fff;
+    background: linear-gradient(100deg, #ef4444, #f43f5e);
+  }
+  .confirm-btn.danger:hover { opacity: 0.9; }
+
+  .row { display: flex; max-width: 80%; }
+  .row.me { align-self: flex-end; justify-content: flex-end; }
+  .row.ai { align-self: flex-start; }
+
+  .bubble {
+    padding: 11px 15px; border-radius: 16px; font-size: 14px; line-height: 1.5;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .row.me .bubble { background: var(--bg-bubble-me); border: 1px solid var(--border); border-bottom-right-radius: 4px; }
+  .row.ai .bubble {
+    background: var(--bg-bubble-ai); border: 1px solid #2a2140;
+    border-bottom-left-radius: 4px; position: relative;
+  }
+  .row.ai .bubble::before {
+    content: ""; position: absolute; left: -1px; top: -1px; bottom: -1px;
+    width: 3px; border-radius: 16px 0 0 16px; background: var(--gradient);
+  }
+  .row.ai .bubble.error { border-color: #7f1d1d; color: #fca5a5; }
+  .row.ai .bubble.error::before { background: #ef4444; }
+
+  /* ===================================== */
+  /* PESAN AI YANG DIRAPIKAN (markdown ringan) */
+  /* ===================================== */
+  /* Bubble user (row.me) TETAP pakai white-space:pre-wrap biasa      */
+  /* (lihat .bubble di atas) -- yang dirapikan cuma balasan CLAY.    */
+
+  .bubble.rendered-md { white-space: normal; }
+  .bubble.rendered-md p { margin: 0 0 10px; }
+  .bubble.rendered-md p:last-child { margin-bottom: 0; }
+  .bubble.rendered-md h1, .bubble.rendered-md h2, .bubble.rendered-md h3,
+  .bubble.rendered-md h4, .bubble.rendered-md h5, .bubble.rendered-md h6 {
+    margin: 14px 0 8px; color: var(--text); line-height: 1.3;
+  }
+  .bubble.rendered-md h1:first-child, .bubble.rendered-md h2:first-child,
+  .bubble.rendered-md h3:first-child { margin-top: 0; }
+  .bubble.rendered-md h1 { font-size: 17.5px; }
+  .bubble.rendered-md h2 { font-size: 16px; }
+  .bubble.rendered-md h3 { font-size: 14.5px; }
+  .bubble.rendered-md ul.msg-list, .bubble.rendered-md ol.msg-list {
+    margin: 0 0 10px; padding-left: 22px;
+  }
+  .bubble.rendered-md ul.msg-list:last-child,
+  .bubble.rendered-md ol.msg-list:last-child { margin-bottom: 0; }
+  .bubble.rendered-md li { margin: 3px 0; }
+  .bubble.rendered-md strong { color: var(--text); font-weight: 600; }
+  .bubble.rendered-md em { color: var(--text-dim); }
+  .bubble.rendered-md code.inline-code {
+    background: #ffffff14; border: 1px solid var(--border);
+    padding: 1px 6px; border-radius: 5px;
+    font-family: 'Cascadia Code', Consolas, monospace; font-size: 12.5px;
+  }
+
+  /* Tabel markdown (| kolom | kolom |) -- dirender jadi <table> asli,   */
+  /* bukan ditampilkan apa adanya sebagai teks bergaris "|---|---|".    */
+  .bubble.rendered-md .msg-table-wrap {
+    margin: 10px 0; overflow-x: auto; border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .bubble.rendered-md .msg-table-wrap:first-child { margin-top: 0; }
+  .bubble.rendered-md .msg-table-wrap:last-child { margin-bottom: 0; }
+  .bubble.rendered-md table.msg-table {
+    width: 100%; min-width: 320px; border-collapse: collapse; font-size: 12.5px;
+  }
+  .bubble.rendered-md table.msg-table th,
+  .bubble.rendered-md table.msg-table td {
+    padding: 8px 12px; text-align: left; vertical-align: top;
+    border-bottom: 1px solid var(--border);
+  }
+  .bubble.rendered-md table.msg-table th {
+    background: #0d1220; color: var(--text); font-weight: 600; white-space: nowrap;
+  }
+  .bubble.rendered-md table.msg-table tbody tr:last-child td { border-bottom: none; }
+  .bubble.rendered-md table.msg-table tbody tr:nth-child(even) { background: #ffffff08; }
+  .bubble.rendered-md table.msg-table tbody tr:hover { background: #ffffff10; }
+  .bubble.rendered-md .msg-table-wrap::-webkit-scrollbar { height: 6px; }
+  .bubble.rendered-md .msg-table-wrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
+
+  /* Sama seperti .bubble.rendered-md di atas, tapi dipakai untuk       */
+  /* transkrip Mode Voice Call (.vt-text) -- supaya tabel, heading,     */
+  /* list, dan blok kode dari balasan CLAY ikut rapi di panel          */
+  /* "Detail Percakapan", bukan tampil sebagai teks mentah berisi       */
+  /* karakter '|', '#', '```', dst.                                     */
+  .vt-text.rendered-md { white-space: normal; }
+  .vt-text.rendered-md p { margin: 0 0 8px; }
+  .vt-text.rendered-md p:last-child { margin-bottom: 0; }
+  .vt-text.rendered-md h1, .vt-text.rendered-md h2, .vt-text.rendered-md h3,
+  .vt-text.rendered-md h4, .vt-text.rendered-md h5, .vt-text.rendered-md h6 {
+    margin: 12px 0 6px; color: var(--text); line-height: 1.3;
+  }
+  .vt-text.rendered-md h1:first-child, .vt-text.rendered-md h2:first-child,
+  .vt-text.rendered-md h3:first-child { margin-top: 0; }
+  .vt-text.rendered-md h1 { font-size: 15.5px; }
+  .vt-text.rendered-md h2 { font-size: 14.5px; }
+  .vt-text.rendered-md h3 { font-size: 13.5px; }
+  .vt-text.rendered-md ul.msg-list, .vt-text.rendered-md ol.msg-list {
+    margin: 0 0 8px; padding-left: 20px;
+  }
+  .vt-text.rendered-md ul.msg-list:last-child,
+  .vt-text.rendered-md ol.msg-list:last-child { margin-bottom: 0; }
+  .vt-text.rendered-md li { margin: 3px 0; }
+  .vt-text.rendered-md strong { color: var(--text); font-weight: 600; }
+  .vt-text.rendered-md em { color: var(--text-dim); }
+  .vt-text.rendered-md code.inline-code {
+    background: #ffffff14; border: 1px solid var(--border);
+    padding: 1px 5px; border-radius: 5px;
+    font-family: 'Cascadia Code', Consolas, monospace; font-size: 11.5px;
+  }
+  .vt-text.rendered-md .msg-table-wrap {
+    margin: 8px 0; overflow-x: auto; border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .vt-text.rendered-md .msg-table-wrap:first-child { margin-top: 0; }
+  .vt-text.rendered-md .msg-table-wrap:last-child { margin-bottom: 0; }
+  .vt-text.rendered-md table.msg-table {
+    width: 100%; min-width: 220px; border-collapse: collapse; font-size: 11.5px;
+  }
+  .vt-text.rendered-md table.msg-table th,
+  .vt-text.rendered-md table.msg-table td {
+    padding: 6px 9px; text-align: left; vertical-align: top;
+    border-bottom: 1px solid var(--border);
+  }
+  .vt-text.rendered-md table.msg-table th {
+    background: #0d1220; color: var(--text); font-weight: 600; white-space: nowrap;
+  }
+  .vt-text.rendered-md table.msg-table tbody tr:last-child td { border-bottom: none; }
+  .vt-text.rendered-md table.msg-table tbody tr:nth-child(even) { background: #ffffff08; }
+  .vt-text.rendered-md .msg-table-wrap::-webkit-scrollbar { height: 6px; }
+  .vt-text.rendered-md .msg-table-wrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
+  .vt-text.rendered-md .code-block { margin: 6px 0; }
+  .vt-text.rendered-md .code-block pre { padding: 10px; }
+  .vt-text.rendered-md .code-block pre code { font-size: 11.5px; }
+
+  .code-block {
+    margin: 8px 0; border: 1px solid var(--border); border-radius: 10px;
+    overflow: hidden; background: #05070d;
+  }
+  .code-block:first-child { margin-top: 0; }
+  .code-block:last-child { margin-bottom: 0; }
+  .code-block-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 7px 12px; background: #0d1220; border-bottom: 1px solid var(--border);
+  }
+  .code-lang { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; }
+  .code-copy-btn {
+    background: transparent; border: 1px solid var(--border); color: var(--text-dim);
+    font-size: 11.5px; padding: 3px 10px; border-radius: 6px; cursor: pointer;
+    transition: all 0.15s ease; font-family: inherit;
+  }
+  .code-copy-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+  .code-copy-btn.copied { border-color: #22c55e; color: #22c55e; }
+  .code-block pre { margin: 0; padding: 12px; overflow-x: auto; }
+  .code-block pre code {
+    font-family: 'Cascadia Code', Consolas, monospace; font-size: 12.5px;
+    line-height: 1.55; color: #d7dae2; white-space: pre;
+  }
+  .code-block pre::-webkit-scrollbar { height: 6px; }
+  .code-block pre::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
+
+  .typing { display: inline-flex; gap: 4px; padding: 4px 2px; }
+  .typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-dim); animation: bounce 1.2s infinite ease-in-out; }
+  .typing span:nth-child(2) { animation-delay: 0.15s; }
+  .typing span:nth-child(3) { animation-delay: 0.3s; }
+  @keyframes bounce { 0%, 60%, 100% { transform: translateY(0); opacity: 0.5; } 30% { transform: translateY(-4px); opacity: 1; } }
+
+  form.chat-form {
+    display: flex; gap: 10px; padding: 16px 22px 22px;
+    border-top: 1px solid var(--border); background: rgba(11,15,26,0.7);
+  }
+
+  textarea {
+    flex: 1; resize: none; background: var(--bg-panel); border: 1px solid var(--border);
+    border-radius: 14px; padding: 12px 14px; color: var(--text); font-size: 14px;
+    font-family: inherit; max-height: 140px; outline: none; transition: border-color 0.15s;
+  }
+  textarea:focus { border-color: var(--violet); }
+  textarea::placeholder { color: var(--text-dim); }
+
+  button.send-btn {
+    border: none; border-radius: 14px; padding: 0 22px; font-size: 14px; font-weight: 600;
+    color: #05070d; background: var(--gradient); cursor: pointer;
+    transition: opacity 0.15s, transform 0.1s;
+  }
+  button.send-btn:hover:not(:disabled) { opacity: 0.9; }
+  button.send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* ===================================== */
+  /* MODE VOICE CALL                        */
+  /* ===================================== */
+
+  .voice-center {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-right: 1px solid var(--border);
+  }
+
+  .voice-stage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 18px 24px 6px;
+    overflow: hidden;
+  }
+
+  .voice-title { text-align: center; }
+  .voice-title h2 {
+    margin: 0 0 6px; font-size: 18px;
+    background: var(--gradient); -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .voice-title p { margin: 0; color: var(--text-dim); font-size: 13px; }
+
+  /* ---------- Video AI (live video kiriman user, tampil penuh/persegi -- BUKAN bulat) ---------- */
+
+  .robot-face-wrap {
+    position: relative;
+    width: min(900px, 92vw);
+    height: min(520px, 58vh);
+    flex-shrink: 1;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .robot-face-ring {
+    position: absolute; inset: -4px; border-radius: 22px;
+    box-shadow: 0 0 0 0 rgba(139,92,246,0.5);
+    pointer-events: none;
+  }
+
+  .robot-face-wrap.listening .robot-face-ring {
+    animation: pulse 1.4s infinite;
+  }
+
+  .robot-face-wrap.speaking .robot-face-ring {
+    animation: pulse 0.9s infinite;
+  }
+
+  @keyframes pulse {
+    0%   { box-shadow: 0 0 0 0 rgba(139,92,246,0.55); }
+    70%  { box-shadow: 0 0 0 14px rgba(139,92,246,0); }
+    100% { box-shadow: 0 0 0 0 rgba(139,92,246,0); }
+  }
+
+  .robot-face {
+    width: 100%; height: 100%; border-radius: 20px;
+    background: #000;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden;
+    transition: box-shadow 0.3s;
+  }
+
+  .robot-face-wrap.speaking .robot-face {
+    box-shadow: 0 0 30px rgba(217,70,239,0.35);
+  }
+
+  .robot-face-wrap.thinking .robot-face {
+    box-shadow: 0 0 30px rgba(59,130,246,0.35);
+  }
+
+  .robot-face-wrap.listening .robot-face {
+    box-shadow: 0 0 30px rgba(34,211,238,0.3);
+  }
+
+  /* ---------- Video wajah AI (avatar-img sekarang <video>, tampil penuh) ----------
+     Video diputar TERUS-MENERUS tanpa henti (loop, tidak pernah di-pause
+     oleh JS) supaya tidak ada efek "jalan-berhenti-jalan-berhenti".
+     object-fit: cover memastikan videonya selalu memenuhi penuh kotak
+     .robot-face, walau bentuk kotaknya tidak persis 16:9. */
+
+  .avatar-img {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    display: block;
+    background: #000;
+  }
+
+  /* ---------- Status + timer ---------- */
+
+  .voice-status {
+    font-size: 13px; color: var(--text-dim);
+    display: flex; align-items: center; gap: 8px;
+  }
+
+  .voice-status .dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim);
+  }
+  .voice-status .dot.listening { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+  .voice-status .dot.speaking { background: var(--magenta); box-shadow: 0 0 8px var(--magenta); }
+  .voice-status .dot.thinking { background: var(--blue); box-shadow: 0 0 8px var(--blue); }
+
+  .voice-timer {
+    font-size: 20px; font-weight: 600; letter-spacing: 1px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-dim);
+  }
+  .voice-timer.active { color: var(--text); }
+
+  .voice-hint { font-size: 11.5px; color: var(--text-dim); max-width: 340px; text-align: center; }
+
+  /* ---------- Bottom bar (mic, suara, sesi, panggilan) ---------- */
+
+  .voice-bottom-bar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 14px 24px;
+    border-top: 1px solid var(--border);
+    background: var(--bg-sidebar);
+  }
+
+  .voice-bottom-bar .select-group {
+    flex: 1 1 170px;
+    min-width: 150px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .mic-select-row {
+    display: flex; align-items: center; gap: 8px;
+  }
+
+  .mic-select-row label { font-size: 15px; }
+
+  .mic-select {
+    flex: 1;
+    background: var(--bg-panel); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 7px 8px; font-size: 12px; cursor: pointer;
+  }
+  .mic-select:focus { outline: none; border-color: var(--violet); }
+
+  .voice-call-btn {
+    flex: 0 0 auto;
+    min-width: 168px;
+    padding: 11px 22px; border-radius: 10px; border: none;
+    background: var(--gradient); color: #05070d; font-size: 14px; font-weight: 600;
+    cursor: pointer; transition: opacity 0.15s, transform 0.1s;
+    white-space: nowrap;
+  }
+  .voice-call-btn:hover { opacity: 0.9; }
+  .voice-call-btn:active { transform: scale(0.98); }
+
+  .voice-call-btn.active {
+    background: linear-gradient(100deg, #ef4444, #d946ef);
+  }
+
+  .voice-secondary-row {
+    flex: 0 0 auto;
+    display: flex; gap: 8px;
+  }
+
+  .voice-session-btn {
+    padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--bg-panel); color: var(--text-dim); font-size: 12px; cursor: pointer;
+    white-space: nowrap;
+  }
+  .voice-session-btn:hover { border-color: var(--violet); color: var(--text); }
+
+  .voice-session-btn.danger:hover { border-color: #ef4444; color: #ef4444; }
+
+  @media (max-width: 640px) {
+    .voice-bottom-bar { justify-content: center; }
+    .voice-bottom-bar .select-group { flex: 1 1 100%; }
+    .voice-call-btn { flex: 1 1 100%; }
+    .voice-secondary-row { flex: 1 1 100%; justify-content: center; }
+  }
+
+  .voice-transcript {
+    width: 340px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-sidebar);
+  }
+
+  .voice-transcript-head {
+    padding: 18px 20px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    position: relative;
+  }
+  .voice-transcript-head h3 { margin: 0 0 4px; font-size: 14px; }
+  .voice-transcript-head p { margin: 0; font-size: 11.5px; color: var(--text-dim); }
+
+  .vt-history-wrap { position: relative; flex-shrink: 0; }
+  .vt-history-btn {
+    display: flex; align-items: center; gap: 5px;
+    background: var(--bg-panel); border: 1px solid var(--border);
+    color: var(--text-dim); font-size: 11.5px; padding: 6px 9px;
+    border-radius: 8px; cursor: pointer; white-space: nowrap;
+  }
+  .vt-history-btn:hover { border-color: var(--violet); color: var(--text); }
+  .vt-history-btn .vt-history-caret { font-size: 9px; transition: transform 0.15s; }
+  .vt-history-btn.open .vt-history-caret { transform: rotate(180deg); }
+
+  .vt-history-panel {
+    display: none;
+    position: absolute; top: calc(100% + 6px); right: 0; z-index: 30;
+    width: 280px; max-height: 340px; overflow-y: auto;
+    background: var(--bg-panel); border: 1px solid var(--border);
+    border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+    padding: 6px;
+  }
+  .vt-history-panel.open { display: block; }
+  .vt-history-panel::-webkit-scrollbar { width: 6px; }
+  .vt-history-panel::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
+
+  .vt-history-item {
+    display: flex; flex-direction: column; gap: 2px;
+    padding: 8px 10px; border-radius: 8px; cursor: pointer;
+    border: 1px solid transparent; position: relative;
+  }
+  .vt-history-item:hover { background: var(--bg-sidebar); }
+  .vt-history-item.active { background: var(--bg-sidebar); border-color: var(--violet); }
+  .vt-history-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+  .vt-history-item .vt-history-title {
+    font-size: 12.5px; color: var(--text); overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap;
+  }
+  .vt-history-item .vt-history-date { font-size: 10.5px; color: var(--text-dim); }
+  .vt-history-del {
+    flex-shrink: 0; opacity: 0; color: var(--text-dim);
+    width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;
+    border-radius: 7px; transition: opacity 0.12s, color 0.12s, background 0.12s;
+  }
+  .vt-history-del svg { width: 14px; height: 14px; }
+  .vt-history-item:hover .vt-history-del { opacity: 1; }
+  .vt-history-del:hover { color: #fca5a5; background: rgba(239,68,68,0.14); }
+  .vt-history-del:active { transform: scale(0.92); }
+  .vt-history-empty { color: var(--text-dim); font-size: 12px; padding: 14px 10px; text-align: center; }
+
+  .voice-transcript-body {
+    flex: 1; overflow-y: auto; padding: 16px 18px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .voice-transcript-body::-webkit-scrollbar { width: 6px; }
+  .voice-transcript-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
+
+  .vt-row { display: flex; flex-direction: column; gap: 3px; }
+  .vt-row .vt-role { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--text-dim); }
+  .vt-row.me .vt-role { color: var(--cyan); }
+  .vt-row.ai .vt-role { color: var(--magenta); }
+  .vt-row .vt-text {
+    font-size: 13px; line-height: 1.5; background: var(--bg-panel);
+    border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px;
+    white-space: pre-wrap; word-break: break-word;
+  }
+
+  .vt-empty { color: var(--text-dim); font-size: 12px; margin: auto; text-align: center; padding: 20px; }
+
+  @media (max-width: 980px) {
+    .voice-transcript { width: 280px; }
+  }
+
+  @media (max-width: 780px) {
+    .conv-sidebar {
+      position: fixed; z-index: 15; top: 0; left: 84px; bottom: 0;
+      transform: translateX(-100%); transition: transform 0.2s;
+      box-shadow: 0 0 0 rgba(0,0,0,0);
+    }
+    .conv-sidebar.open { transform: translateX(0); box-shadow: 20px 0 50px rgba(0,0,0,0.4); }
+    .sidebar-toggle-btn { display: flex; }
+    .voice-transcript { display: none; }
+  }
+
+  @media (max-width: 480px) {
+    .rail { width: 64px; padding: 12px 4px; }
+    .conv-sidebar { left: 64px; width: calc(100vw - 64px); max-width: 300px; }
+  }
+
+</style>
+</head>
+<body>
+
+  <div class="shell">
+
+    <nav class="rail">
+      <img class="logo" src="{{ url_for('static', filename='logo.png') }}" alt="CLAY AI">
+
+      <button class="rail-btn active" id="railChatBtn" type="button">
+        <span class="ico">💬</span>
+        Mode Chat
+      </button>
+
+      <button class="rail-btn" id="railVoiceBtn" type="button">
+        <span class="ico">🎙️</span>
+        Mode Voice Call
+      </button>
+
+      <div class="rail-spacer"></div>
+
+      <a href="{{ url_for('index') }}" class="rail-bottom-btn">
+        ← Chat Biasa
+      </a>
+      <a href="{{ url_for('auth.lock_now') }}" class="rail-bottom-btn">
+        Keluar
+      </a>
+    </nav>
+
+    <!-- ============================= -->
+    <!-- MODE CHAT PANEL                -->
+    <!-- ============================= -->
+
+    <div class="mode-panel visible" id="panelChat">
+
+      <aside class="conv-sidebar" id="convSidebar">
+        <h3>Riwayat Chat</h3>
+        <button class="new-chat-btn" id="newChatBtn" type="button">+ Chat Baru</button>
+        <div class="conv-list" id="convList">
+          <div class="conv-empty">Memuat riwayat chat...</div>
+        </div>
+      </aside>
+
+      <div class="conv-sidebar-backdrop" id="convSidebarBackdrop"></div>
+
+      <div class="chat-col">
+        <header>
+          <button type="button" class="sidebar-toggle-btn" id="sidebarToggleBtn" aria-label="Toggle sidebar">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+          </button>
+          <div class="title">
+            <span class="name">Mode Chat — Developer</span>
+            <span class="status"><span class="dot" id="statusDot"></span><span id="statusText">Siap</span></span>
+          </div>
+
+          <div class="token-usage" id="tokenUsage" title="Token context window terpakai pada balasan terakhir">
+            <span class="tu-label">TOKEN</span>
+            <span class="tu-track"><span class="tu-fill" id="tuFill"></span></span>
+            <span class="tu-pct" id="tuPct">0%</span>
+          </div>
+        </header>
+
+        <main class="chat-log" id="chatLog">
+          <div class="empty-state" id="emptyState">
+            <img class="glyph" src="{{ url_for('static', filename='logo.png') }}" alt="">
+            <h2>Mulai percakapan dengan CLAY</h2>
+            <p>Sama seperti chat biasa, tapi dari dalam Mode Developer.</p>
+          </div>
+        </main>
+
+        <form id="chatForm" class="chat-form">
+          <textarea id="messageInput" rows="1" placeholder="Tulis pesan untuk CLAY..."></textarea>
+          <button type="submit" class="send-btn" id="sendBtn">Kirim</button>
+        </form>
+      </div>
+
+    </div>
+
+    <!-- ============================= -->
+    <!-- MODE VOICE CALL PANEL          -->
+    <!-- ============================= -->
+
+    <div class="mode-panel" id="panelVoice">
+
+      <div class="voice-center">
+        <div class="voice-stage">
+          <div class="voice-title">
+            <h2>Mode Voice Call</h2>
+            <p>Mulai panggilan, lalu bicara bebas dengan CLAY — mikrofon tetap menyala.</p>
+          </div>
+
+          <div class="robot-face-wrap idle" id="robotFaceWrap">
+            <div class="robot-face-ring"></div>
+            <div class="robot-face">
+              <video
+                class="avatar-img"
+                id="avatarVideo"
+                src="{{ url_for('static', filename='ai_video.mp4') }}"
+                autoplay
+                muted
+                loop
+                playsinline
+                preload="auto"
+                disablepictureinpicture
+                aria-label="CLAY AI"
+              ></video>
+            </div>
+          </div>
+
+          <div class="voice-timer" id="voiceTimer">00:00</div>
+
+          <div class="voice-status">
+            <span class="dot" id="voiceDot"></span>
+            <span id="voiceStatusText">Tekan "Mulai Panggilan" untuk mulai bicara</span>
+          </div>
+
+          <p class="voice-hint">
+            Butuh browser dengan dukungan Web Speech API (mis. Google Chrome) dan izin akses mikrofon.
+            Ucapkan <strong>"cukup"</strong> kapan saja untuk memotong CLAY saat sedang bicara.
+          </p>
+        </div>
+
+        <div class="voice-bottom-bar">
+          <div class="select-group">
+            <div class="mic-select-row">
+              <label for="micDeviceSelect" title="Pilih perangkat mikrofon">🎤</label>
+              <select class="mic-select" id="micDeviceSelect">
+                <option value="">Mikrofon default</option>
+              </select>
+            </div>
+            <div class="mic-select-row">
+              <label for="voiceSelect" title="Pilih gaya suara CLAY">🔊</label>
+              <select class="mic-select" id="voiceSelect">
+                <option value="">Memuat...</option>
+              </select>
+              <button class="voice-session-btn" id="voiceTestBtn" type="button" title="Dengar contoh suara ini">Tes</button>
+            </div>
+          </div>
+
+          <button class="voice-call-btn" id="voiceCallBtn" type="button">Mulai Panggilan</button>
+
+          <div class="voice-secondary-row">
+            <button class="voice-session-btn" id="voiceNewSessionBtn" type="button">Sesi Baru</button>
+            <button class="voice-session-btn danger" id="voiceClearMemoryBtn" type="button">Hapus Memori</button>
+          </div>
+        </div>
+      </div>
+
+      <aside class="voice-transcript">
+        <div class="voice-transcript-head">
+          <div>
+            <h3>Detail Percakapan</h3>
+            <p>Transkrip apa yang kamu ucapkan &amp; jawaban CLAY.</p>
+          </div>
+          <div class="vt-history-wrap">
+            <button type="button" class="vt-history-btn" id="vtHistoryBtn" title="Lihat sesi percakapan sebelumnya">
+              🕘 Sesi Lalu <span class="vt-history-caret">▾</span>
+            </button>
+            <div class="vt-history-panel" id="vtHistoryPanel">
+              <div class="vt-history-empty">Memuat sesi...</div>
+            </div>
+          </div>
+        </div>
+        <div class="voice-transcript-body" id="voiceTranscript">
+          <div class="vt-empty">Belum ada percakapan suara pada sesi ini.</div>
+        </div>
+      </aside>
+
+    </div>
+
+  </div>
+
+<script>
+
+  // ==================================================
+  // MODAL KONFIRMASI (pengganti confirm() bawaan browser)
+  // ==================================================
+
+  const TRASH_ICON_SVG =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+    'stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>' +
+    '<path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>' +
+    '<path d="M10 11v6"/><path d="M14 11v6"/></svg>';
+
+  let confirmModalEl = null;
+
+  function ensureConfirmModal() {
+    if (confirmModalEl) return confirmModalEl;
+
+    const overlay = document.createElement('div');
+    overlay.className = 'confirm-overlay';
+    overlay.innerHTML = `
+      <div class="confirm-modal" role="alertdialog" aria-modal="true">
+        <div class="confirm-icon">${TRASH_ICON_SVG}</div>
+        <h3 id="confirmModalTitle">Hapus?</h3>
+        <p id="confirmModalMessage"></p>
+        <div class="confirm-actions">
+          <button type="button" class="confirm-btn" id="confirmModalCancel">Batal</button>
+          <button type="button" class="confirm-btn danger" id="confirmModalOk">Hapus</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    confirmModalEl = overlay;
+    return overlay;
+  }
+
+  // Modal konfirmasi ala aplikasi (bukan window.confirm() bawaan
+  // browser yang terlihat kaku/kurang senada tema) -- dipakai untuk
+  // semua aksi hapus (percakapan, sesi voice, memori).
+  function showConfirmModal({ title = 'Hapus?', message = '', confirmLabel = 'Hapus', cancelLabel = 'Batal' } = {}) {
+    const overlay = ensureConfirmModal();
+    overlay.querySelector('#confirmModalTitle').textContent = title;
+    overlay.querySelector('#confirmModalMessage').textContent = message;
+
+    const okBtn = overlay.querySelector('#confirmModalOk');
+    const cancelBtn = overlay.querySelector('#confirmModalCancel');
+    okBtn.textContent = confirmLabel;
+    cancelBtn.textContent = cancelLabel;
+
+    overlay.classList.add('open');
+
+    return new Promise((resolve) => {
+      function cleanup(result) {
+        overlay.classList.remove('open');
+        okBtn.removeEventListener('click', onOk);
+        cancelBtn.removeEventListener('click', onCancel);
+        overlay.removeEventListener('click', onOverlayClick);
+        document.removeEventListener('keydown', onKeydown);
+        resolve(result);
+      }
+      function onOk() { cleanup(true); }
+      function onCancel() { cleanup(false); }
+      function onOverlayClick(event) { if (event.target === overlay) cleanup(false); }
+      function onKeydown(event) {
+        if (event.key === 'Escape') cleanup(false);
+        if (event.key === 'Enter') cleanup(true);
+      }
+
+      okBtn.addEventListener('click', onOk);
+      cancelBtn.addEventListener('click', onCancel);
+      overlay.addEventListener('click', onOverlayClick);
+      document.addEventListener('keydown', onKeydown);
+    });
+  }
+
+  // ==================================================
+  // SIDEBAR MOBILE: buka/tutup (Mode Chat)
+  // ==================================================
+
+  const convSidebarEl       = document.getElementById('convSidebar');
+  const sidebarToggleBtnDev = document.getElementById('sidebarToggleBtn');
+  const convSidebarBackdrop = document.getElementById('convSidebarBackdrop');
+
+  function openConvSidebar() {
+    if (!convSidebarEl) return;
+    convSidebarEl.classList.add('open');
+    if (convSidebarBackdrop) convSidebarBackdrop.classList.add('open');
+  }
+
+  function closeConvSidebar() {
+    if (!convSidebarEl) return;
+    convSidebarEl.classList.remove('open');
+    if (convSidebarBackdrop) convSidebarBackdrop.classList.remove('open');
+  }
+
+  function toggleConvSidebar() {
+    if (!convSidebarEl) return;
+    convSidebarEl.classList.contains('open') ? closeConvSidebar() : openConvSidebar();
+  }
+
+  function closeConvSidebarOnMobile() {
+    if (window.matchMedia('(max-width: 780px)').matches) closeConvSidebar();
+  }
+
+  if (sidebarToggleBtnDev) sidebarToggleBtnDev.addEventListener('click', toggleConvSidebar);
+  if (convSidebarBackdrop) convSidebarBackdrop.addEventListener('click', closeConvSidebar);
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeConvSidebar();
+  });
+
+  window.addEventListener('resize', () => {
+    if (!window.matchMedia('(max-width: 780px)').matches) closeConvSidebar();
+  });
+
+  // ==================================================
+  // RAIL: SWITCH MODE
+  // ==================================================
+
+  const railChatBtn  = document.getElementById('railChatBtn');
+  const railVoiceBtn = document.getElementById('railVoiceBtn');
+  const panelChat     = document.getElementById('panelChat');
+  const panelVoice     = document.getElementById('panelVoice');
+
+  function switchMode(mode) {
+    if (mode === 'voice') {
+      panelChat.classList.remove('visible');
+      panelVoice.classList.add('visible');
+      railChatBtn.classList.remove('active');
+      railVoiceBtn.classList.add('active');
+      // Mulai dengarkan perintah suara "Sistem Diaktifkan" begitu
+      // masuk ke Mode Voice Call (kalau panggilan belum berjalan).
+      startWakeListening();
+    } else {
+      panelVoice.classList.remove('visible');
+      panelChat.classList.add('visible');
+      railVoiceBtn.classList.remove('active');
+      railChatBtn.classList.add('active');
+      // Keluar dari Mode Voice Call -- tidak perlu lagi mendengarkan
+      // perintah aktivasi suara.
+      stopWakeListening();
+    }
+  }
+
+  railChatBtn.addEventListener('click', () => switchMode('chat'));
+  railVoiceBtn.addEventListener('click', () => switchMode('voice'));
+
+  // ==================================================
+  // MODE CHAT (sama seperti chat biasa)
+  // ==================================================
+
+  const chatLog      = document.getElementById('chatLog');
+  const chatForm      = document.getElementById('chatForm');
+  const messageInput  = document.getElementById('messageInput');
+  const sendBtn        = document.getElementById('sendBtn');
+  const newChatBtn     = document.getElementById('newChatBtn');
+  const convList       = document.getElementById('convList');
+  const statusDot      = document.getElementById('statusDot');
+  const statusText     = document.getElementById('statusText');
+  const tokenUsage      = document.getElementById('tokenUsage');
+  const tuFill          = document.getElementById('tuFill');
+  const tuPct           = document.getElementById('tuPct');
+
+  let currentConversationId = null;
+  let conversationsCache = [];
+  let lastUsageData = null;
+
+  // ---------------------------------------------------
+  // STATUS + TOKEN USAGE (disamakan dengan Chat Biasa)
+  // ---------------------------------------------------
+
+  function setStatus(text, offline) {
+    statusText.textContent = text;
+    statusDot.classList.toggle('offline', !!offline);
+  }
+
+  function updateTokenUsage(usage) {
+    if (!usage) return;
+    lastUsageData = usage;
+
+    const pct = Math.max(0, Math.min(100, usage.percent_used || 0));
+    tuFill.style.width = pct + '%';
+    tuPct.textContent = pct + '%';
+
+    tokenUsage.classList.remove('tu-warn', 'tu-danger');
+    if (pct >= 90) tokenUsage.classList.add('tu-danger');
+    else if (pct >= 70) tokenUsage.classList.add('tu-warn');
+
+    const promptT = (usage.prompt_tokens || 0).toLocaleString('id-ID');
+    const compT = (usage.completion_tokens || 0).toLocaleString('id-ID');
+    const totalT = (usage.total_tokens || 0).toLocaleString('id-ID');
+    const windowT = (usage.context_window || 0).toLocaleString('id-ID');
+
+    tokenUsage.title = `Token terpakai: ${totalT} / ${windowT}\nPrompt: ${promptT} · Balasan: ${compT}`;
+  }
+
+  async function refreshTokenUsage() {
+    try {
+      const res = await fetch('/api/usage');
+      if (!res.ok) return;
+      const data = await res.json();
+      updateTokenUsage(data);
+    } catch (err) {
+      // diamkan -- token usage bukan fitur kritikal
+    }
+  }
+
+  refreshTokenUsage();
+
+  function scrollToBottom(el) { el.scrollTop = el.scrollHeight; }
+
+  function hideEmptyState() {
+    const el = document.getElementById('emptyState');
+    if (el) el.remove();
+  }
+
+  function showEmptyState() {
+    chatLog.innerHTML = `
+      <div class="empty-state" id="emptyState">
+        <img class="glyph" src="{{ url_for('static', filename='logo.png') }}" alt="">
+        <h2>Mulai percakapan dengan CLAY</h2>
+        <p>Sama seperti chat biasa, tapi dari dalam Mode Developer.</p>
+      </div>`;
+  }
+
+  // ---------------------------------------------------
+  // RENDER MARKDOWN RINGAN UNTUK BALASAN CLAY
+  // ---------------------------------------------------
+  //
+  // Cuma balasan AI ('ai') yang dirapikan lewat sini -- pesan yang
+  // KAMU ketik sendiri (who === 'me') tetap ditampilkan apa adanya
+  // (lihat addBubble() di bawah), supaya teks yang kamu tulis tidak
+  // ikut "diinterpretasi" jadi heading/list/dsb kalau kebetulan
+  // mengandung karakter seperti # atau *.
+  //
+  // Cakupannya sengaja dibuat kecil (bukan library markdown penuh):
+  //   - blok kode ```lang ... ```  -> kotak kode + tombol "Salin"
+  //   - `kode inline`
+  //   - **tebal**, *miring*
+  //   - # / ## / ### heading
+  //   - - item / * item -> bullet list
+  //   - 1. item          -> numbered list
+  //   - baris/paragraf biasa
+  //
+  // Semua teks non-kode di-escape dulu (escapeHtml) SEBELUM diberi
+  // tag HTML, jadi aman dari balasan yang kebetulan berisi karakter
+  // '<', '>', dsb -- tidak akan dieksekusi sebagai HTML asing.
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function renderInlineMarkdown(escaped) {
+    return escaped
+      .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, '<em>$1</em>');
+  }
+
+  // ---------------------------------------------------
+  // TABEL MARKDOWN (| kolom | kolom |)
+  // ---------------------------------------------------
+  // Baris "|---|---|" di bawah header adalah penanda tabel resmi.
+  // Tanpa ini, tabel yang diketik AI cuma akan tampil sebagai teks
+  // biasa berisi karakter '|' dan '-' -- makanya perlu dideteksi dan
+  // diubah jadi elemen <table> asli supaya rapi.
+
+  function isTableSeparatorLine(line) {
+    // Hanya boleh berisi spasi, '|', ':' dan '-', dan minimal ada satu '-'.
+    return /^[\s|:-]+$/.test(line) && line.includes('-') && line.includes('|');
+  }
+
+  function splitTableRow(line) {
+    let trimmed = line.trim();
+    if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
+    if (trimmed.endsWith('|')) trimmed = trimmed.slice(0, -1);
+
+    const cells = [];
+    let current = '';
+    for (let i = 0; i < trimmed.length; i++) {
+      const ch = trimmed[i];
+      if (ch === '\\' && trimmed[i + 1] === '|') {
+        current += '|';
+        i++;
+      } else if (ch === '|') {
+        cells.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    cells.push(current.trim());
+    return cells;
+  }
+
+  function tableCellAlign(separatorCell) {
+    const s = separatorCell.trim();
+    const left = s.startsWith(':');
+    const right = s.endsWith(':');
+    if (left && right) return 'center';
+    if (right) return 'right';
+    if (left) return 'left';
+    return '';
+  }
+
+  function buildTableHtml(headerCells, aligns, bodyRows) {
+    const thHtml = headerCells.map((cell, idx) => {
+      const align = aligns[idx] ? ` style="text-align:${aligns[idx]}"` : '';
+      return `<th${align}>${renderInlineMarkdown(escapeHtml(cell))}</th>`;
+    }).join('');
+
+    const rowsHtml = bodyRows.map(row => {
+      const tdHtml = headerCells.map((_, idx) => {
+        const align = aligns[idx] ? ` style="text-align:${aligns[idx]}"` : '';
+        const cell = row[idx] !== undefined ? row[idx] : '';
+        return `<td${align}>${renderInlineMarkdown(escapeHtml(cell))}</td>`;
+      }).join('');
+      return `<tr>${tdHtml}</tr>`;
+    }).join('');
+
+    return `<div class="msg-table-wrap"><table class="msg-table">` +
+      `<thead><tr>${thHtml}</tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
+  }
+
+  function renderBlockMarkdown(text) {
+    const lines = text.split('\n');
+    let html = '';
+    let paraBuffer = [];
+    let listBuffer = [];
+    let listType = null; // 'ul' | 'ol'
+
+    function flushPara() {
+      if (!paraBuffer.length) return;
+      html += '<p>' + paraBuffer.map(l => renderInlineMarkdown(escapeHtml(l))).join('<br>') + '</p>';
+      paraBuffer = [];
+    }
+
+    function flushList() {
+      if (!listBuffer.length) return;
+      const tag = listType;
+      html += `<${tag} class="msg-list">` +
+        listBuffer.map(li => `<li>${renderInlineMarkdown(escapeHtml(li))}</li>`).join('') +
+        `</${tag}>`;
+      listBuffer = [];
+      listType = null;
+    }
+
+    for (let i = 0; i < lines.length; i++) {
+      const rawLine = lines[i];
+      const trimmed = rawLine.trim();
+
+      if (!trimmed) { flushPara(); flushList(); continue; }
+
+      // Placeholder blok kode (lihat renderMessageContent) -- selalu
+      // sendiri di barisnya, jangan ikut dianggap paragraf/list.
+      if (/^\u0000CODEBLOCK\d+\u0000$/.test(trimmed)) {
+        flushPara(); flushList();
+        html += trimmed;
+        continue;
+      }
+
+      // Tabel markdown: baris berisi '|' yang langsung diikuti baris
+      // pemisah "|---|---|" di bawahnya.
+      if (trimmed.includes('|') && i + 1 < lines.length && isTableSeparatorLine(lines[i + 1].trim())) {
+        flushPara(); flushList();
+        const headerCells = splitTableRow(trimmed);
+        const aligns = splitTableRow(lines[i + 1].trim()).map(tableCellAlign);
+        const bodyRows = [];
+        let j = i + 2;
+        while (
+          j < lines.length &&
+          lines[j].trim() &&
+          lines[j].trim().includes('|') &&
+          !/^\u0000CODEBLOCK\d+\u0000$/.test(lines[j].trim())
+        ) {
+          bodyRows.push(splitTableRow(lines[j].trim()));
+          j++;
+        }
+        html += buildTableHtml(headerCells, aligns, bodyRows);
+        i = j - 1;
+        continue;
+      }
+
+      const headerMatch = trimmed.match(/^(#{1,6})\s+(.*)$/);
+      if (headerMatch) {
+        flushPara(); flushList();
+        const level = headerMatch[1].length;
+        html += `<h${level}>` + renderInlineMarkdown(escapeHtml(headerMatch[2])) + `</h${level}>`;
+        continue;
+      }
+
+      const ulMatch = trimmed.match(/^[-*]\s+(.*)$/);
+      if (ulMatch) {
+        flushPara();
+        if (listType && listType !== 'ul') flushList();
+        listType = 'ul';
+        listBuffer.push(ulMatch[1]);
+        continue;
+      }
+
+      const olMatch = trimmed.match(/^\d+\.\s+(.*)$/);
+      if (olMatch) {
+        flushPara();
+        if (listType && listType !== 'ol') flushList();
+        listType = 'ol';
+        listBuffer.push(olMatch[1]);
+        continue;
+      }
+
+      flushList();
+      paraBuffer.push(trimmed);
+    }
+
+    flushPara();
+    flushList();
+
+    return html;
+  }
+
+  function buildCodeBlockHtml(lang, code) {
+    const label = (lang || 'kode').trim() || 'kode';
+    return `<div class="code-block">` +
+      `<div class="code-block-header">` +
+        `<span class="code-lang">${escapeHtml(label)}</span>` +
+        `<button type="button" class="code-copy-btn">Salin</button>` +
+      `</div>` +
+      `<pre><code>${escapeHtml(code)}</code></pre>` +
+    `</div>`;
+  }
+
+  function renderMessageContent(rawText) {
+    const codeBlocks = [];
+
+    // Tarik semua blok ```lang\n...\n``` keluar dulu, ganti dengan
+    // placeholder -- supaya isi kode TIDAK ikut diproses sebagai
+    // markdown (list/bold/dst di dalam kode harus apa adanya).
+    const withPlaceholders = String(rawText).replace(
+      /```(\w+)?\n?([\s\S]*?)```/g,
+      (match, lang, code) => {
+        const idx = codeBlocks.length;
+        codeBlocks.push({ lang, code: code.replace(/\n$/, '') });
+        return `\u0000CODEBLOCK${idx}\u0000`;
+      }
+    );
+
+    let html = renderBlockMarkdown(withPlaceholders);
+
+    codeBlocks.forEach((block, idx) => {
+      const placeholder = `\u0000CODEBLOCK${idx}\u0000`;
+      const codeHtml = buildCodeBlockHtml(block.lang, block.code);
+      // Placeholder bisa saja kebungkus <p>...</p> oleh renderBlockMarkdown
+      // kalau baris itu kosong sendirian -- lepas pembungkusnya dulu.
+      html = html.split(`<p>${placeholder}</p>`).join(codeHtml);
+      html = html.split(placeholder).join(codeHtml);
+    });
+
+    return html;
+  }
+
+  // Tombol "Salin" di tiap blok kode -- pakai event delegation di level
+  // document supaya berlaku juga untuk blok kode di panel transkrip
+  // Mode Voice Call (voiceTranscript), tidak cuma di chatLog.
+  document.addEventListener('click', (event) => {
+    const btn = event.target.closest('.code-copy-btn');
+    if (!btn) return;
+
+    const codeEl = btn.closest('.code-block').querySelector('code');
+    if (!codeEl) return;
+
+    navigator.clipboard.writeText(codeEl.textContent).then(() => {
+      const original = btn.textContent;
+      btn.textContent = 'Tersalin!';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = original;
+        btn.classList.remove('copied');
+      }, 1500);
+    }).catch(() => {
+      btn.textContent = 'Gagal salin';
+      setTimeout(() => { btn.textContent = 'Salin'; }, 1500);
+    });
+  });
+
+  function addBubble(text, who, isError) {
+    hideEmptyState();
+    const row = document.createElement('div');
+    row.className = 'row ' + (who === 'me' ? 'me' : 'ai');
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble' + (isError ? ' error' : '');
+
+    if (who === 'me') {
+      // Pesan yang kamu ketik sendiri: tampil apa adanya, tidak
+      // diinterpretasi sebagai markdown.
+      bubble.textContent = text;
+    } else {
+      bubble.classList.add('rendered-md');
+      bubble.innerHTML = renderMessageContent(text);
+    }
+
+    row.appendChild(bubble);
+    chatLog.appendChild(row);
+    scrollToBottom(chatLog);
+    return bubble;
+  }
+
+  function addTypingBubble() {
+    hideEmptyState();
+    const row = document.createElement('div');
+    row.className = 'row ai';
+    row.id = 'typingRow';
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.innerHTML = '<span class="typing"><span></span><span></span><span></span></span>';
+    row.appendChild(bubble);
+    chatLog.appendChild(row);
+    scrollToBottom(chatLog);
+  }
+
+  function removeTypingBubble() {
+    const row = document.getElementById('typingRow');
+    if (row) row.remove();
+  }
+
+  function autoGrow() {
+    messageInput.style.height = 'auto';
+    messageInput.style.height = Math.min(messageInput.scrollHeight, 140) + 'px';
+  }
+
+  messageInput.addEventListener('input', autoGrow);
+  messageInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      chatForm.requestSubmit();
+    }
+  });
+
+  function buildConvItem(convo) {
+    const wrap = document.createElement('div');
+    wrap.className = 'conv-item-wrap';
+
+    const item = document.createElement('div');
+    item.className = 'conv-item' + (convo.id === currentConversationId ? ' active' : '');
+    item.dataset.id = convo.id;
+
+    if (convo.is_pinned) {
+      const pinMark = document.createElement('span');
+      pinMark.className = 'conv-pin-mark';
+      pinMark.textContent = '📌';
+      pinMark.title = 'Disematkan';
+      item.appendChild(pinMark);
+    }
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'conv-title';
+    titleEl.textContent = convo.title || 'Percakapan Baru';
+    item.appendChild(titleEl);
+
+    const actions = document.createElement('div');
+    actions.className = 'conv-actions';
+
+    const menuBtn = document.createElement('div');
+    menuBtn.className = 'conv-menu-btn';
+    menuBtn.textContent = '⋯';
+    menuBtn.title = 'Opsi percakapan';
+    actions.appendChild(menuBtn);
+
+    const menu = document.createElement('div');
+    menu.className = 'conv-menu';
+
+    const pinItem = document.createElement('div');
+    pinItem.className = 'conv-menu-item';
+    pinItem.textContent = convo.is_pinned ? '📌 Lepas Sematan' : '📌 Sematkan';
+    pinItem.addEventListener('click', (event) => {
+      event.stopPropagation();
+      closeAllConvMenus();
+      togglePinConversation(convo.id, !convo.is_pinned);
+    });
+
+    const renameItem = document.createElement('div');
+    renameItem.className = 'conv-menu-item';
+    renameItem.textContent = '✏️ Rename';
+    renameItem.addEventListener('click', (event) => {
+      event.stopPropagation();
+      closeAllConvMenus();
+      startRenameConversation(convo, item, titleEl);
+    });
+
+    const delItem = document.createElement('div');
+    delItem.className = 'conv-menu-item danger';
+    delItem.textContent = '🗑️ Hapus';
+    delItem.addEventListener('click', (event) => {
+      event.stopPropagation();
+      closeAllConvMenus();
+      deleteConversation(convo.id);
+    });
+
+    menu.appendChild(pinItem);
+    menu.appendChild(renameItem);
+    menu.appendChild(delItem);
+
+    menuBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const isOpen = menu.classList.contains('open');
+      closeAllConvMenus();
+      if (!isOpen) {
+        menu.classList.add('open');
+        item.classList.add('menu-open');
+      }
+    });
+
+    actions.appendChild(menu);
+    item.appendChild(actions);
+
+    item.addEventListener('click', () => openConversation(convo.id));
+
+    wrap.appendChild(item);
+    return wrap;
+  }
+
+  function closeAllConvMenus() {
+    convList.querySelectorAll('.conv-menu.open').forEach((el) => el.classList.remove('open'));
+    convList.querySelectorAll('.conv-item.menu-open').forEach((el) => el.classList.remove('menu-open'));
+  }
+
+  document.addEventListener('click', closeAllConvMenus);
+
+  function renderConvList() {
+    convList.innerHTML = '';
+
+    if (conversationsCache.length === 0) {
+      convList.innerHTML = '<div class="conv-empty">Belum ada percakapan.</div>';
+      return;
+    }
+
+    const pinned = conversationsCache.filter((c) => c.is_pinned);
+    const unpinned = conversationsCache.filter((c) => !c.is_pinned);
+
+    if (pinned.length > 0) {
+      const label = document.createElement('div');
+      label.className = 'conv-section-label';
+      label.textContent = '📌 Disematkan';
+      convList.appendChild(label);
+
+      for (const convo of pinned) {
+        convList.appendChild(buildConvItem(convo));
+      }
+    }
+
+    if (unpinned.length > 0) {
+      const label = document.createElement('div');
+      label.className = 'conv-section-label';
+      label.textContent = 'Obrolan & Tugas';
+      convList.appendChild(label);
+
+      for (const convo of unpinned) {
+        convList.appendChild(buildConvItem(convo));
+      }
+    }
+  }
+
+  async function loadConversations() {
+    try {
+      const res = await fetch('/api/conversations?mode=chat');
+      const data = await res.json();
+      conversationsCache = data.conversations || [];
+      renderConvList();
+    } catch (err) {
+      convList.innerHTML = '<div class="conv-empty">Gagal memuat riwayat.</div>';
+    }
+  }
+
+  async function togglePinConversation(conversationId, pin) {
+    const convo = conversationsCache.find((c) => c.id === conversationId);
+    if (convo) convo.is_pinned = pin; // optimistic update
+    renderConvList();
+
+    try {
+      const res = await fetch(`/api/conversations/${conversationId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_pinned: pin })
+      });
+      if (!res.ok) throw new Error('gagal update pin');
+    } catch (err) {
+      // gagal di server, sinkronkan ulang dari sumber data
+    }
+
+    await loadConversations();
+  }
+
+  function startRenameConversation(convo, itemEl, titleEl) {
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'conv-title-input';
+    input.value = convo.title || 'Percakapan Baru';
+
+    titleEl.replaceWith(input);
+    input.focus();
+    input.select();
+
+    let done = false;
+
+    const commit = async () => {
+      if (done) return;
+      done = true;
+
+      const newTitle = input.value.trim();
+      input.replaceWith(titleEl);
+
+      if (!newTitle || newTitle === convo.title) return;
+
+      titleEl.textContent = newTitle;
+      convo.title = newTitle; // optimistic update
+
+      try {
+        const res = await fetch(`/api/conversations/${convo.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: newTitle })
+        });
+        if (!res.ok) throw new Error('gagal rename');
+      } catch (err) {
+        await loadConversations();
+      }
+    };
+
+    const cancel = () => {
+      if (done) return;
+      done = true;
+      input.replaceWith(titleEl);
+    };
+
+    input.addEventListener('click', (event) => event.stopPropagation());
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        commit();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        cancel();
+      }
+    });
+    input.addEventListener('blur', commit);
+  }
+
+  async function openConversation(conversationId) {
+    currentConversationId = conversationId;
+    renderConvList();
+    closeConvSidebarOnMobile();
+    chatLog.innerHTML = '<div class="conv-empty" style="margin:auto;">Memuat pesan...</div>';
+
+    try {
+      const res = await fetch(`/api/conversations/${conversationId}/messages`);
+      const data = await res.json();
+      chatLog.innerHTML = '';
+
+      if (!data.messages || data.messages.length === 0) {
+        showEmptyState();
+      } else {
+        for (const msg of data.messages) {
+          addBubble(msg.content, msg.role === 'user' ? 'me' : 'ai');
+        }
+      }
+    } catch (err) {
+      chatLog.innerHTML = '';
+      addBubble('Gagal memuat percakapan ini.', 'ai', true);
+    }
+
+    messageInput.focus();
+  }
+
+  async function deleteConversation(conversationId) {
+    const ok = await showConfirmModal({
+      title: 'Hapus percakapan ini?',
+      message: 'Percakapan dan semua isinya akan dihapus permanen dan tidak bisa dikembalikan lagi.',
+      confirmLabel: 'Hapus'
+    });
+    if (!ok) return;
+    try { await fetch(`/api/conversations/${conversationId}`, { method: 'DELETE' }); } catch (err) {}
+    if (currentConversationId === conversationId) {
+      currentConversationId = null;
+      showEmptyState();
+    }
+    await loadConversations();
+  }
+
+  newChatBtn.addEventListener('click', () => {
+    currentConversationId = null;
+    showEmptyState();
+    renderConvList();
+    messageInput.focus();
+    closeConvSidebarOnMobile();
+  });
+
+  chatForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const message = messageInput.value.trim();
+    if (!message) return;
+
+    addBubble(message, 'me');
+    messageInput.value = '';
+    autoGrow();
+
+    sendBtn.disabled = true;
+    messageInput.disabled = true;
+    addTypingBubble();
+
+    try {
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message, conversation_id: currentConversationId, mode: 'chat' })
+      });
+      const data = await res.json();
+      removeTypingBubble();
+
+      if (!res.ok) {
+        addBubble(data.error || 'Terjadi kesalahan.', 'ai', true);
+        setStatus('Bermasalah', true);
+      } else {
+        addBubble(data.response, 'ai');
+        setStatus('Siap', false);
+        updateTokenUsage(data.usage);
+        currentConversationId = data.conversation_id;
+        await loadConversations();
+      }
+    } catch (err) {
+      removeTypingBubble();
+      addBubble('Tidak bisa terhubung ke server CLAY.', 'ai', true);
+      setStatus('Terputus', true);
+    }
+
+    sendBtn.disabled = false;
+    messageInput.disabled = false;
+    messageInput.focus();
+  });
+
+  loadConversations();
+
+  // ==================================================
+  // MODE VOICE CALL
+  // ==================================================
+
+  const robotFaceWrap      = document.getElementById('robotFaceWrap');
+  const voiceDot            = document.getElementById('voiceDot');
+  const voiceStatusText     = document.getElementById('voiceStatusText');
+  const voiceTranscript     = document.getElementById('voiceTranscript');
+  const voiceNewSessionBtn  = document.getElementById('voiceNewSessionBtn');
+  const voiceClearMemoryBtn = document.getElementById('voiceClearMemoryBtn');
+  const vtHistoryBtn        = document.getElementById('vtHistoryBtn');
+  const vtHistoryPanel      = document.getElementById('vtHistoryPanel');
+  const micDeviceSelect     = document.getElementById('micDeviceSelect');
+  const voiceSelectEl       = document.getElementById('voiceSelect');
+  const voiceTestBtn        = document.getElementById('voiceTestBtn');
+  const voiceCallBtn        = document.getElementById('voiceCallBtn');
+  const voiceTimerEl        = document.getElementById('voiceTimer');
+  const avatarVideo         = document.getElementById('avatarVideo');
+
+  // ---------------------------------------------------
+  // VIDEO AI: HARUS TERUS JALAN, TIDAK PERNAH BERHENTI
+  // ---------------------------------------------------
+  //
+  // Video diputar loop terus-menerus sejak halaman dibuka, apa pun
+  // state CLAY (idle/listening/thinking/speaking). Kalau browser
+  // sempat menjeda video sendiri (mis. autoplay diblokir sesaat,
+  // atau tab sempat tidak aktif), fungsi ini otomatis melanjutkan
+  // putarannya lagi -- supaya video tidak pernah terlihat "jalan-
+  // berhenti-jalan-berhenti".
+  function ensureAvatarVideoPlaying() {
+    if (!avatarVideo) return;
+    const p = avatarVideo.play();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  }
+
+  if (avatarVideo) {
+    ensureAvatarVideoPlaying();
+    avatarVideo.addEventListener('pause', ensureAvatarVideoPlaying);
+    avatarVideo.addEventListener('loadeddata', ensureAvatarVideoPlaying);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) ensureAvatarVideoPlaying();
+    });
+    // Sebagian browser mengunci autoplay sampai ada interaksi user --
+    // klik di mana saja sekali akan memastikan video mulai berjalan.
+    document.addEventListener('click', ensureAvatarVideoPlaying, { once: true });
+  }
+
+  let voiceConversationId = null;
+
+  // callActive  -> panggilan sedang berlangsung (mic terus menyala,
+  //                otomatis mendengarkan lagi setelah tiap giliran).
+  // isListening -> recognizer sedang aktif menangkap suara saat ini.
+  // isSpeaking  -> CLAY sedang membacakan jawaban (TTS).
+  // isThinking  -> menunggu balasan dari server.
+  let callActive  = false;
+  let isListening = false;
+  let isSpeaking  = false;
+  let isThinking  = false;
+
+  let callTimerInterval = null;
+  let callStartedAt     = null;
+
+  // Hasil pengenalan suara dengan confidence di bawah ini
+  // dianggap "tidak terdengar jelas" dan diabaikan, supaya
+  // CLAY tidak salah merespons suara/noise yang tidak jelas.
+  const CONFIDENCE_THRESHOLD = 0.45;
+
+  const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognizer = null;
+
+  if (SpeechRecognitionCtor) {
+    recognizer = new SpeechRecognitionCtor();
+    recognizer.lang = 'id-ID';
+    recognizer.continuous = true;
+    recognizer.interimResults = true;
+    recognizer.maxAlternatives = 1;
+  }
+
+  // ---------------------------------------------------
+  // RECOGNIZER KHUSUS "POTONG BICARA" (interrupt)
+  // ---------------------------------------------------
+  //
+  // Selagi CLAY sedang berbicara, recognizer utama tidak aktif
+  // (supaya tidak menangkap suara CLAY sendiri). Recognizer kedua
+  // ini menyala HANYA saat isSpeaking = true dan hanya mendengarkan
+  // kata perintah seperti "cukup" / "stop" / "berhenti" untuk
+  // langsung memotong ucapan CLAY di tengah jalan.
+  //
+  // Catatan: karena mic & speaker biasanya di perangkat yang sama,
+  // fitur ini paling akurat kalau memakai headset/earphone supaya
+  // suara CLAY sendiri tidak ikut tertangkap mic.
+
+  const INTERRUPT_WORDS = ['cukup', 'stop', 'berhenti', 'diam', 'udah cukup', 'sudah cukup'];
+
+  // Perintah suara untuk langsung matikan sistem/akhiri panggilan (dicek lebih dulu
+  // sebelum INTERRUPT_WORDS, dan juga dicek di recognizer utama saat
+  // CLAY sedang mendengarkan biasa -- bukan cuma saat sedang bicara).
+  const END_CALL_WORDS = [
+    'matikan sistem', 'sistem dimatikan', 'sistem di matikan'
+  ];
+
+  function isEndCallCommand(transcript) {
+    return END_CALL_WORDS.some(w => transcript.includes(w));
+  }
+
+  // Kalimat perpisahan yang diucapkan CLAY begitu perintah suara
+  // "matikan sistem" terdengar. Panggilan baru benar-benar ditutup
+  // SETELAH kalimat ini selesai diputar (lihat finishSpeaking()).
+  const END_CALL_FAREWELL = 'Yes Sir, Sistem di Matikan.';
+  let endCallAfterSpeak = false;
+
+  let interruptRecognizer = null;
+  let interruptArmed = false;
+
+  if (SpeechRecognitionCtor) {
+    interruptRecognizer = new SpeechRecognitionCtor();
+    interruptRecognizer.lang = 'id-ID';
+    interruptRecognizer.continuous = true;
+    interruptRecognizer.interimResults = true;
+    interruptRecognizer.maxAlternatives = 1;
+
+    interruptRecognizer.onresult = (event) => {
+      if (!interruptArmed) return;
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const transcript = (event.results[i][0].transcript || '').toLowerCase().trim();
+        if (!transcript) continue;
+
+        if (isEndCallCommand(transcript)) {
+          triggerEndCallFarewell();
+          return;
+        }
+
+        const hit = INTERRUPT_WORDS.some(w => transcript.includes(w));
+        if (hit) {
+          stopSpeaking();
+          return;
+        }
+      }
+    };
+
+    interruptRecognizer.onerror = () => { /* diamkan, akan dicoba lagi via onend */ };
+
+    interruptRecognizer.onend = () => {
+      if (interruptArmed) {
+        try { interruptRecognizer.start(); } catch (err) {}
+      }
+    };
+  }
+
+  function startInterruptListening() {
+    if (!interruptRecognizer) return;
+    interruptArmed = true;
+    try { interruptRecognizer.start(); } catch (err) {}
+  }
+
+  function stopInterruptListening() {
+    interruptArmed = false;
+    if (!interruptRecognizer) return;
+    try { interruptRecognizer.stop(); } catch (err) {}
+  }
+
+  // ---------------------------------------------------
+  // RECOGNIZER KHUSUS "AKTIVASI SUARA" (wake phrase)
+  // ---------------------------------------------------
+  //
+  // Recognizer ketiga ini menyala HANYA saat panggilan BELUM aktif
+  // (mic sudah terhubung tapi user belum tekan "Mulai Panggilan").
+  // Kalau user mengucapkan "Sistem Diaktifkan", panggilan otomatis
+  // dimulai dan CLAY langsung menyapa sesuai jam saat itu (pagi/
+  // siang/sore/malam). Recognizer ini otomatis mati begitu panggilan
+  // benar-benar aktif (supaya tidak rebutan mic dengan recognizer
+  // utama), dan aktif lagi begitu panggilan berakhir.
+
+  const ACTIVATE_WORDS = [
+    'sistem diaktifkan', 'sistem di aktifkan', 'aktifkan sistem', 'sistem aktifkan'
+  ];
+
+  function isActivateCommand(transcript) {
+    return ACTIVATE_WORDS.some(w => transcript.includes(w));
+  }
+
+  // Bangun sapaan sesuai jam saat ini (pakai jam perangkat/browser
+  // pengguna, bukan jam server) -- pagi/siang/sore/malam ala
+  // konvensi Indonesia:
+  //   00.00 - 10.59 -> Pagi
+  //   11.00 - 14.59 -> Siang
+  //   15.00 - 18.29 -> Sore
+  //   18.30 - 23.59 -> Malam
+  function buildTimeGreeting() {
+    const now = new Date();
+    const totalMinutes = now.getHours() * 60 + now.getMinutes();
+
+    let bagianHari;
+    if (totalMinutes < 11 * 60) {
+      bagianHari = 'pagi';
+    } else if (totalMinutes < 15 * 60) {
+      bagianHari = 'siang';
+    } else if (totalMinutes < 18 * 60 + 30) {
+      bagianHari = 'sore';
+    } else {
+      bagianHari = 'malam';
+    }
+
+    return `Selamat ${bagianHari} Sir, sistem sudah aktif. Ada yang bisa aku bantu?`;
+  }
+
+  let wakeRecognizer = null;
+  let wakeArmed = false;
+
+  if (SpeechRecognitionCtor) {
+    wakeRecognizer = new SpeechRecognitionCtor();
+    wakeRecognizer.lang = 'id-ID';
+    wakeRecognizer.continuous = true;
+    wakeRecognizer.interimResults = true;
+    wakeRecognizer.maxAlternatives = 1;
+
+    wakeRecognizer.onresult = (event) => {
+      if (!wakeArmed || callActive) return;
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const transcript = (event.results[i][0].transcript || '').toLowerCase().trim();
+        if (!transcript) continue;
+
+        if (isActivateCommand(transcript)) {
+          activateCallByVoice();
+          return;
+        }
+      }
+    };
+
+    wakeRecognizer.onerror = (event) => {
+      // Izin ditolak -- jangan terus mencoba minta izin berulang kali.
+      if (event.error === 'not-allowed' || event.error === 'audio-capture') {
+        wakeArmed = false;
+      }
+      // error lain (mis. 'no-speech') diamkan, akan dicoba lagi via onend.
+    };
+
+    wakeRecognizer.onend = () => {
+      if (wakeArmed && !callActive) {
+        try { wakeRecognizer.start(); } catch (err) {}
+      }
+    };
+  }
+
+  function startWakeListening() {
+    if (!wakeRecognizer || callActive) return;
+    wakeArmed = true;
+    try { wakeRecognizer.start(); } catch (err) {}
+  }
+
+  function stopWakeListening() {
+    wakeArmed = false;
+    if (!wakeRecognizer) return;
+    try { wakeRecognizer.stop(); } catch (err) {}
+  }
+
+  // Dipanggil saat perintah suara "Sistem Diaktifkan" terdengar
+  // selagi panggilan belum aktif -- mulai panggilan seperti biasa
+  // (mic dikunci, timer jalan, dst.), lalu CLAY langsung menyapa
+  // sesuai jam saat ini, baru setelah itu mulai mendengarkan normal.
+  async function activateCallByVoice() {
+    if (callActive) return;
+    stopWakeListening();
+
+    // Jeda singkat supaya browser sempat melepas sesi mic dari
+    // wakeRecognizer sebelum recognizer utama mengambil alih.
+    await new Promise(resolve => setTimeout(resolve, 300));
+
+    await startCallNow();
+    if (!callActive) return; // gagal mengakses mic, dsb.
+
+    const greeting = buildTimeGreeting();
+    addTranscriptRow(greeting, 'ai');
+    speak(greeting);
+  }
+
+  // ---------------------------------------------------
+  // FACE STATE (idle / listening / thinking / speaking)
+  // ---------------------------------------------------
+
+  function setFaceState(state) {
+    robotFaceWrap.className = 'robot-face-wrap ' + state;
+    // Video dibiarkan terus berjalan (loop) di semua state -- lihat
+    // ensureAvatarVideoPlaying() untuk logika autoplay-nya.
+  }
+
+  function setVoiceStatus(text, state) {
+    voiceStatusText.textContent = text;
+    voiceDot.className = 'dot' + (state ? ' ' + state : '');
+    setFaceState(state || 'idle');
+  }
+
+
+
+  // ---------------------------------------------------
+  // TIMER PANGGILAN
+  // ---------------------------------------------------
+
+  function formatDuration(totalSeconds) {
+    const m = Math.floor(totalSeconds / 60).toString().padStart(2, '0');
+    const s = Math.floor(totalSeconds % 60).toString().padStart(2, '0');
+    return m + ':' + s;
+  }
+
+  function startCallTimer() {
+    callStartedAt = Date.now();
+    voiceTimerEl.classList.add('active');
+    voiceTimerEl.textContent = '00:00';
+    callTimerInterval = setInterval(() => {
+      const elapsed = Math.floor((Date.now() - callStartedAt) / 1000);
+      voiceTimerEl.textContent = formatDuration(elapsed);
+    }, 1000);
+  }
+
+  function stopCallTimer() {
+    if (callTimerInterval) {
+      clearInterval(callTimerInterval);
+      callTimerInterval = null;
+    }
+    voiceTimerEl.classList.remove('active');
+  }
+
+  // ---------------------------------------------------
+  // MIC DEVICE SELECTION
+  // ---------------------------------------------------
+
+  async function populateMicDevices() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const mics = devices.filter(d => d.kind === 'audioinput');
+      const previousValue = micDeviceSelect.value;
+
+      micDeviceSelect.innerHTML = '<option value="">Mikrofon default</option>';
+
+      mics.forEach((d, i) => {
+        const opt = document.createElement('option');
+        opt.value = d.deviceId;
+        opt.textContent = d.label || ('Mikrofon ' + (i + 1));
+        micDeviceSelect.appendChild(opt);
+      });
+
+      if (mics.some(d => d.deviceId === previousValue)) {
+        micDeviceSelect.value = previousValue;
+      }
+    } catch (err) {
+      // Biarkan hanya opsi default kalau enumerasi gagal.
+    }
+  }
+
+  // Minta izin & label perangkat begitu user membuka tab Voice Call.
+  railVoiceBtn.addEventListener('click', populateMicDevices);
+  populateMicDevices();
+
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    navigator.mediaDevices.addEventListener('devicechange', populateMicDevices);
+  }
+
+  async function ensureSelectedMicActive() {
+    const deviceId = micDeviceSelect.value;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+
+    try {
+      const constraints = {
+        audio: deviceId ? { deviceId: { exact: deviceId } } : true
+      };
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      // Hanya dipakai untuk "mengunci" mikrofon pilihan & minta izin;
+      // SpeechRecognition mengelola stream audionya sendiri.
+      stream.getTracks().forEach(track => track.stop());
+      await populateMicDevices();
+    } catch (err) {
+      throw new Error('Tidak bisa mengakses mikrofon yang dipilih.');
+    }
+  }
+
+  // ---------------------------------------------------
+  // BERSIHKAN SIMBOL MARKDOWN (**, *, #, `, ~, dst.)
+  // ---------------------------------------------------
+  //
+  // Supaya CLAY tidak "membacakan" simbol markdown dan
+  // transkrip juga lebih enak dibaca -- langsung ke kata-
+  // katanya saja, tanpa tanda bintang/pagar/dsb.
+
+  function cleanSpokenText(text) {
+    if (!text) return '';
+
+    return text
+      .replace(/```[\s\S]*?```/g, ' ')      // blok kode
+      .replace(/`([^`]*)`/g, '$1')           // inline code
+      .replace(/\*\*([^*]+)\*\*/g, '$1')    // **bold**
+      .replace(/\*([^*]+)\*/g, '$1')        // *italic*
+      .replace(/__([^_]+)__/g, '$1')         // __bold__
+      .replace(/_([^_]+)_/g, '$1')           // _italic_
+      .replace(/~~([^~]+)~~/g, '$1')         // ~~coret~~
+      .replace(/^#{1,6}\s+/gm, '')           // # heading
+      .replace(/^>\s?/gm, '')                // > kutipan
+      .replace(/^[-*+]\s+/gm, '')            // - bullet list
+      .replace(/^\d+\.\s+/gm, '')           // 1. numbered list
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') // [teks](link)
+      .replace(/[*_#`~>]/g, '')              // sisa simbol lepas
+      .replace(/[ \t]+/g, ' ')
+      .replace(/\n{2,}/g, '\n')
+      .trim();
+  }
+
+  function clearTranscriptEmptyState() {
+    const el = voiceTranscript.querySelector('.vt-empty');
+    if (el) el.remove();
+  }
+
+  function addTranscriptRow(text, who) {
+    clearTranscriptEmptyState();
+    const row = document.createElement('div');
+    row.className = 'vt-row ' + (who === 'me' ? 'me' : 'ai');
+    row.innerHTML = `
+      <div class="vt-role">${who === 'me' ? 'Kamu' : 'CLAY'}</div>
+      <div class="vt-text"></div>
+    `;
+    const textEl = row.querySelector('.vt-text');
+    if (who === 'me') {
+      // Ucapanmu sendiri: tampil apa adanya, tidak diinterpretasi
+      // sebagai markdown.
+      textEl.textContent = text;
+    } else {
+      // Balasan CLAY: rapikan tabel/kode/list-nya sama seperti di
+      // Mode Chat (lihat renderMessageContent), bukan ditampilkan
+      // mentah sebagai teks berisi '|', '#', '```', dst.
+      textEl.classList.add('rendered-md');
+      textEl.innerHTML = renderMessageContent(text);
+    }
+    voiceTranscript.appendChild(row);
+    scrollToBottom(voiceTranscript);
+    return row;
+  }
+
+  function resetVoiceSession() {
+    voiceConversationId = null;
+    voiceTranscript.innerHTML = '<div class="vt-empty">Belum ada percakapan suara pada sesi ini.</div>';
+    setVoiceStatus(
+      callActive ? 'Mendengarkan... silakan bicara' : 'Tekan "Mulai Panggilan" untuk mulai bicara',
+      callActive ? 'listening' : ''
+    );
+    renderVoiceHistoryList();
+  }
+
+  voiceNewSessionBtn.addEventListener('click', resetVoiceSession);
+
+  // ---------------------------------------------------
+  // RIWAYAT SESI VOICE ("Sesi Lalu" dropdown)
+  // ---------------------------------------------------
+  //
+  // Sesi Mode Voice Call sebenarnya SUDAH tersimpan di server
+  // (tabel Conversation dengan mode="voice"), tapi sebelumnya
+  // tidak pernah ditampilkan di UI -- begitu "Sesi Baru" ditekan
+  // atau halaman di-refresh, sesi lama jadi terlihat "hilang"
+  // padahal transkripnya masih ada di database.
+  //
+  // Dropdown ini mengambil daftar sesi voice milik user
+  // (GET /api/conversations?mode=voice) dan menampilkannya --
+  // klik salah satu untuk memuat ulang transkripnya dan
+  // melanjutkan sesi tersebut.
+
+  let voiceHistoryCache = [];
+  let voiceHistoryLoaded = false;
+
+  function formatVoiceHistoryDate(isoString) {
+    if (!isoString) return '';
+    const d = new Date(isoString);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleString('id-ID', {
+      day: '2-digit', month: 'short', year: 'numeric',
+      hour: '2-digit', minute: '2-digit'
+    });
+  }
+
+  function renderVoiceHistoryList() {
+    if (!voiceHistoryLoaded) {
+      vtHistoryPanel.innerHTML = '<div class="vt-history-empty">Memuat sesi...</div>';
+      return;
+    }
+
+    if (voiceHistoryCache.length === 0) {
+      vtHistoryPanel.innerHTML = '<div class="vt-history-empty">Belum ada sesi voice sebelumnya.</div>';
+      return;
+    }
+
+    vtHistoryPanel.innerHTML = '';
+    voiceHistoryCache.forEach((convo) => {
+      const item = document.createElement('div');
+      item.className = 'vt-history-item' + (convo.id === voiceConversationId ? ' active' : '');
+
+      const row = document.createElement('div');
+      row.className = 'vt-history-row';
+
+      const titleEl = document.createElement('div');
+      titleEl.className = 'vt-history-title';
+      titleEl.textContent = convo.title || 'Percakapan Voice';
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'vt-history-del';
+      delBtn.title = 'Hapus sesi ini';
+      delBtn.innerHTML = TRASH_ICON_SVG;
+      delBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        deleteVoiceHistorySession(convo.id);
+      });
+
+      row.appendChild(titleEl);
+      row.appendChild(delBtn);
+
+      const dateEl = document.createElement('div');
+      dateEl.className = 'vt-history-date';
+      dateEl.textContent = formatVoiceHistoryDate(convo.updated_at || convo.created_at);
+
+      item.appendChild(row);
+      item.appendChild(dateEl);
+      item.addEventListener('click', () => openVoiceHistorySession(convo.id));
+
+      vtHistoryPanel.appendChild(item);
+    });
+  }
+
+  async function deleteVoiceHistorySession(conversationId) {
+    const ok = await showConfirmModal({
+      title: 'Hapus sesi voice ini?',
+      message: 'Transkripnya tidak bisa dikembalikan lagi.',
+      confirmLabel: 'Hapus'
+    });
+    if (!ok) return;
+
+    try {
+      await fetch(`/api/conversations/${conversationId}`, { method: 'DELETE' });
+    } catch (err) {
+      alert('Tidak bisa terhubung ke server CLAY.');
+      return;
+    }
+
+    voiceHistoryCache = voiceHistoryCache.filter((c) => c.id !== conversationId);
+    renderVoiceHistoryList();
+
+    // Kalau sesi yang dihapus sedang aktif/ditampilkan, kosongkan
+    // transkrip di panel supaya tidak menampilkan sesi yang sudah hilang.
+    if (conversationId === voiceConversationId) {
+      resetVoiceSession();
+    }
+  }
+
+  async function loadVoiceHistoryList() {
+    try {
+      const res = await fetch('/api/conversations?mode=voice');
+      const data = await res.json();
+      voiceHistoryCache = data.conversations || [];
+    } catch (err) {
+      voiceHistoryCache = [];
+    }
+    voiceHistoryLoaded = true;
+    renderVoiceHistoryList();
+  }
+
+  async function openVoiceHistorySession(conversationId) {
+    vtHistoryPanel.classList.remove('open');
+    vtHistoryBtn.classList.remove('open');
+
+    voiceTranscript.innerHTML = '<div class="vt-empty">Memuat sesi...</div>';
+
+    try {
+      const res = await fetch(`/api/conversations/${conversationId}/messages`);
+      const data = await res.json();
+      voiceTranscript.innerHTML = '';
+
+      if (!data.messages || data.messages.length === 0) {
+        voiceTranscript.innerHTML = '<div class="vt-empty">Belum ada percakapan suara pada sesi ini.</div>';
+      } else {
+        for (const msg of data.messages) {
+          addTranscriptRow(msg.content, msg.role === 'user' ? 'me' : 'ai');
+        }
+      }
+
+      voiceConversationId = conversationId;
+      renderVoiceHistoryList();
+    } catch (err) {
+      voiceTranscript.innerHTML = '';
+      addTranscriptRow('Gagal memuat sesi ini.', 'ai');
+    }
+  }
+
+  vtHistoryBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const willOpen = !vtHistoryPanel.classList.contains('open');
+    vtHistoryPanel.classList.toggle('open', willOpen);
+    vtHistoryBtn.classList.toggle('open', willOpen);
+    if (willOpen) loadVoiceHistoryList();
+  });
+
+  document.addEventListener('click', (event) => {
+    if (!vtHistoryPanel.classList.contains('open')) return;
+    if (event.target === vtHistoryBtn || vtHistoryBtn.contains(event.target)) return;
+    if (vtHistoryPanel.contains(event.target)) return;
+    vtHistoryPanel.classList.remove('open');
+    vtHistoryBtn.classList.remove('open');
+  });
+
+  // ---------------------------------------------------
+  // HAPUS MEMORI CLAY
+  // ---------------------------------------------------
+  //
+  // Menghapus long-term/short-term memory CLAY di server
+  // (lihat /api/memory/clear di src/web.py) -- setelah ini
+  // CLAY tidak akan mengingat percakapan sebelumnya lagi.
+
+  voiceClearMemoryBtn.addEventListener('click', async () => {
+    const ok = await showConfirmModal({
+      title: 'Hapus semua memori CLAY?',
+      message: 'CLAY tidak akan mengingat percakapan sebelumnya lagi setelah ini.',
+      confirmLabel: 'Hapus'
+    });
+    if (!ok) return;
+
+    voiceClearMemoryBtn.disabled = true;
+
+    try {
+      const res = await fetch('/api/memory/clear', { method: 'POST' });
+      const data = await res.json();
+
+      if (!res.ok) {
+        alert(data.error || 'Gagal menghapus memori.');
+        return;
+      }
+
+      resetVoiceSession();
+      addTranscriptRow('Memori CLAY sudah dihapus. Aku tidak akan mengingat percakapan sebelumnya lagi.', 'ai');
+    } catch (err) {
+      alert('Tidak bisa terhubung ke server CLAY.');
+    } finally {
+      voiceClearMemoryBtn.disabled = false;
+    }
+  });
+
+  // ---------------------------------------------------
+  // KIRIM PESAN
+  // ---------------------------------------------------
+
+  async function sendVoiceMessage(spokenText) {
+    addTranscriptRow(spokenText, 'me');
+
+    isThinking = true;
+    setVoiceStatus('CLAY sedang berpikir...', 'thinking');
+
+    try {
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: spokenText,
+          conversation_id: voiceConversationId,
+          mode: 'voice'
+        })
+      });
+
+      const data = await res.json();
+      isThinking = false;
+
+      if (!res.ok) {
+        const errText = data.error || 'Terjadi kesalahan.';
+        addTranscriptRow(errText, 'ai');
+        setVoiceStatus('Terjadi kesalahan.', '');
+        if (callActive) resumeListeningSoon();
+        return;
+      }
+
+      voiceConversationId = data.conversation_id;
+      voiceHistoryLoaded = false; // sesi berubah -> muat ulang daftar riwayat saat dropdown dibuka lagi
+
+      const cleanText = cleanSpokenText(data.response);
+      // Panel transkrip menampilkan versi asli (dengan markdown --
+      // tabel/kode/list-nya dirapikan otomatis oleh addTranscriptRow),
+      // sedangkan yang dibacakan lewat suara (TTS) tetap pakai versi
+      // yang sudah dibersihkan dari simbol markdown supaya tidak
+      // terdengar aneh diucapkan.
+      addTranscriptRow(data.response, 'ai');
+      speak(cleanText);
+
+    } catch (err) {
+      isThinking = false;
+      addTranscriptRow('Tidak bisa terhubung ke server CLAY.', 'ai');
+      setVoiceStatus('Tidak terhubung ke server.', '');
+      if (callActive) resumeListeningSoon();
+    }
+  }
+
+  // ---------------------------------------------------
+  // TEXT-TO-SPEECH (CLAY BERBICARA) -- SERVER-SIDE (PIPER)
+  // ---------------------------------------------------
+  //
+  // Sebelumnya CLAY memakai window.speechSynthesis (Web Speech
+  // API bawaan browser). Masalahnya: daftar suara diambil dari
+  // OS/browser, dan untuk Bahasa Indonesia (id-ID) kebanyakan
+  // perangkat (terutama Android + Google TTS) cuma punya SATU
+  // suara -- dan itu suara wanita. Tidak ada cara memaksa suara
+  // pria muncul kalau OS memang tidak menyediakannya.
+  //
+  // Sekarang audio digenerate di SERVER lewat endpoint /api/tts
+  // (lihat src/tts.py & src/web.py), pakai Piper TTS -- suara
+  // pria Bahasa Indonesia (id_ID-news_tts-medium) yang jalan
+  // lokal di server, tidak tergantung OS/browser user sama
+  // sekali. Browser di sini cuma "pemutar" file audio yang
+  // dikirim balik.
+  //
+  // Kalimat tetap dipecah per bagian (titik/koma/tanda tanya/dst)
+  // dan setiap bagian diminta ke server + diputar berurutan --
+  // ini membuat jeda & intonasi terasa lebih natural, dan bikin
+  // perintah "cukup" bisa langsung memotong di tengah, bukan
+  // menunggu satu kalimat panjang selesai dulu.
+
+  let speakQueue = [];
+  let speakInterrupted = false;
+  let currentAudio = null;
+  let ttsAbortController = null;
+
+  // ---------------------------------------------------
+  // DROPDOWN GAYA SUARA -- 2 SUMBER SEKALIGUS
+  // ---------------------------------------------------
+  //
+  // Ada 2 sumber suara yang bisa dipilih:
+  //   - "piper:<preset>"  -> digenerate di SERVER pakai Piper
+  //                          (lihat VOICE_PRESETS di src/tts.py).
+  //                          Selalu pria, konsisten di semua device.
+  //   - "browser:<key>"   -> suara bawaan OS/browser kamu sendiri
+  //                          (Google, Microsoft, dst, lewat Web
+  //                          Speech API). Daftar & gendernya
+  //                          tergantung apa yang tersedia di
+  //                          perangkat ini -- persis seperti versi
+  //                          sebelum server-side TTS ditambahkan.
+  //
+  // Pilihan disimpan di localStorage biar tidak perlu diulang
+  // tiap buka Mode Voice Call.
+
+  let currentVoiceValue = localStorage.getItem('clay_voice_style') || '';
+  let browserVoicesCache = [];
+  let browserVoicesReadyPromise = null;
+
+  function parseVoiceValue(value) {
+    const idx = (value || '').indexOf(':');
+    if (idx === -1) return { source: 'piper', id: value || 'normal' };
+    return { source: value.slice(0, idx), id: value.slice(idx + 1) };
+  }
+
+  function browserVoiceKey(v) {
+    return (v.voiceURI && v.voiceURI.trim()) ? v.voiceURI : (v.name + '::' + v.lang);
+  }
+
+  function loadBrowserVoicesAsync() {
+    if (browserVoicesReadyPromise) return browserVoicesReadyPromise;
+    if (!('speechSynthesis' in window)) return Promise.resolve([]);
+    browserVoicesReadyPromise = new Promise((resolve) => {
+      const existing = window.speechSynthesis.getVoices();
+      if (existing.length) return resolve(existing);
+      window.speechSynthesis.onvoiceschanged = () => {
+        resolve(window.speechSynthesis.getVoices());
+      };
+      // Fallback kalau event onvoiceschanged tidak pernah terpicu.
+      setTimeout(() => resolve(window.speechSynthesis.getVoices()), 1200);
+    });
+    return browserVoicesReadyPromise;
+  }
+
+  async function loadVoiceOptions() {
+    if (!voiceSelectEl) return;
+
+    let piperVoices = [];
+    let defaultPiper = 'normal';
+    try {
+      const res = await fetch('/api/tts/voices');
+      if (res.ok) {
+        const data = await res.json();
+        piperVoices = data.voices || [];
+        defaultPiper = data.default || 'normal';
+      }
+    } catch (err) {
+      // Server tidak terjangkau -- dropdown tetap diisi suara browser
+      // di bawah kalau ada.
+    }
+
+    browserVoicesCache = await loadBrowserVoicesAsync();
+    // Suara id-ID/id (kalau ada) ditaruh lebih dulu supaya gampang
+    // ditemukan di daftar yang biasanya panjang.
+    browserVoicesCache = [...browserVoicesCache].sort((a, b) => {
+      const aId = (a.lang || '').toLowerCase().startsWith('id') ? 1 : 0;
+      const bId = (b.lang || '').toLowerCase().startsWith('id') ? 1 : 0;
+      return bId - aId;
+    });
+
+    if (!currentVoiceValue) currentVoiceValue = 'piper:' + defaultPiper;
+
+    voiceSelectEl.innerHTML = '';
+
+    const piperGroup = document.createElement('optgroup');
+    piperGroup.label = 'Suara Server (Piper)';
+    piperVoices.forEach(v => {
+      const opt = document.createElement('option');
+      opt.value = 'piper:' + v.id;
+      opt.textContent = v.label;
+      if (opt.value === currentVoiceValue) opt.selected = true;
+      piperGroup.appendChild(opt);
+    });
+    voiceSelectEl.appendChild(piperGroup);
+
+    if (browserVoicesCache.length) {
+      const browserGroup = document.createElement('optgroup');
+      browserGroup.label = 'Suara Browser (Perangkat Ini)';
+      browserVoicesCache.forEach(v => {
+        const opt = document.createElement('option');
+        opt.value = 'browser:' + browserVoiceKey(v);
+        opt.textContent = v.name + ' (' + v.lang + ')';
+        if (opt.value === currentVoiceValue) opt.selected = true;
+        browserGroup.appendChild(opt);
+      });
+      voiceSelectEl.appendChild(browserGroup);
+    }
+  }
+
+  if (voiceSelectEl) {
+    voiceSelectEl.addEventListener('change', () => {
+      currentVoiceValue = voiceSelectEl.value;
+      localStorage.setItem('clay_voice_style', currentVoiceValue);
+    });
+  }
+
+  loadVoiceOptions();
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.addEventListener('voiceschanged', loadVoiceOptions);
+  }
+
+  // ---------------------------------------------------
+  // TEXT-TO-SPEECH (CLAY BERBICARA)
+  // ---------------------------------------------------
+  //
+  // Kalimat dipecah per bagian (titik/koma/tanda tanya/dst) dan
+  // dibacakan berurutan alih-alih satu utterance/audio panjang --
+  // ini membuat jeda & intonasi terasa lebih natural, dan bikin
+  // perintah "cukup" bisa langsung memotong di tengah, bukan
+  // menunggu satu kalimat panjang selesai dulu.
+  //
+  // Tiap chunk diputar lewat salah satu dari 2 jalur, tergantung
+  // sumber suara yang sedang dipilih di dropdown (lihat
+  // parseVoiceValue() di atas):
+  //   - piper   -> fetch audio ke /api/tts, putar lewat <audio>.
+  //   - browser -> window.speechSynthesis (suara OS/browser).
+
+  function splitIntoChunks(text) {
+    const parts = text
+      .split(/(?<=[.?!])\s+|\n+/)
+      .map(s => s.trim())
+      .filter(Boolean);
+    return parts.length ? parts : [text];
+  }
+
+  // Minta audio (WAV) ke server untuk satu potongan kalimat, pakai
+  // preset Piper `style`. Mengembalikan object URL yang bisa
+  // dipasang ke <audio>, atau null kalau gagal / dibatalkan.
+  async function fetchTtsAudio(text, style) {
+    ttsAbortController = new AbortController();
+    try {
+      const res = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, voice: style }),
+        signal: ttsAbortController.signal,
+      });
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      return URL.createObjectURL(blob);
+    } catch (err) {
+      // AbortError (dipotong user) atau server tidak terjangkau.
+      return null;
+    }
+  }
+
+  // Bacakan satu chunk pakai suara browser (Web Speech API).
+  function speakChunkWithBrowser(text, key) {
+    const voice = browserVoicesCache.find(v => browserVoiceKey(v) === key);
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = voice ? voice.lang : 'id-ID';
+    utterance.rate = 1.03;
+    utterance.volume = 1;
+    if (voice) utterance.voice = voice;
+
+    utterance.onend = () => {
+      if (speakInterrupted) { finishSpeaking(); return; }
+      speakNextChunk();
+    };
+    utterance.onerror = () => {
+      if (speakInterrupted) { finishSpeaking(); return; }
+      speakNextChunk();
+    };
+
+    window.speechSynthesis.speak(utterance);
+  }
+
+  async function speakNextChunk() {
+    if (speakInterrupted || speakQueue.length === 0) {
+      finishSpeaking();
+      return;
+    }
+
+    const chunk = speakQueue.shift();
+    const { source, id } = parseVoiceValue(currentVoiceValue);
+
+    if (source === 'browser') {
+      speakChunkWithBrowser(chunk, id);
+      return;
+    }
+
+    const audioUrl = await fetchTtsAudio(chunk, id);
+
+    if (speakInterrupted) {
+      if (audioUrl) URL.revokeObjectURL(audioUrl);
+      finishSpeaking();
+      return;
+    }
+
+    if (!audioUrl) {
+      // Gagal generate suara chunk ini -- lanjut ke chunk berikutnya
+      // daripada diam total.
+      speakNextChunk();
+      return;
+    }
+
+    currentAudio = new Audio(audioUrl);
+    currentAudio.onended = () => {
+      URL.revokeObjectURL(audioUrl);
+      if (speakInterrupted) { finishSpeaking(); return; }
+      speakNextChunk();
+    };
+    currentAudio.onerror = () => {
+      URL.revokeObjectURL(audioUrl);
+      if (speakInterrupted) { finishSpeaking(); return; }
+      speakNextChunk();
+    };
+
+    currentAudio.play().catch(() => speakNextChunk());
+  }
+
+  function finishSpeaking() {
+    isSpeaking = false;
+    currentAudio = null;
+    stopInterruptListening();
+
+    // Kalau ini adalah ucapan perpisahan "Yes Sir, Sistem di Matikan"
+    // (dipicu dari perintah suara "matikan sistem"), panggilan baru
+    // ditutup SEKARANG -- setelah kalimatnya selesai diputar.
+    if (endCallAfterSpeak) {
+      endCallAfterSpeak = false;
+      finalizeCallStop('Panggilan diakhiri lewat perintah suara.');
+      return;
+    }
+
+    if (callActive) {
+      resumeListeningSoon();
+    } else {
+      setVoiceStatus('Tekan "Mulai Panggilan" untuk mulai bicara', '');
+    }
+  }
+
+  async function speak(text) {
+    if (!text) {
+      if (callActive) resumeListeningSoon();
+      else setVoiceStatus('Tekan "Mulai Panggilan" untuk mulai bicara', '');
+      return;
+    }
+
+    if (currentAudio) { try { currentAudio.pause(); } catch (err) {} }
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    if (recognizer) { try { recognizer.stop(); } catch (err) {} }
+
+    speakQueue = splitIntoChunks(text);
+    speakInterrupted = false;
+    isSpeaking = true;
+    setVoiceStatus('CLAY sedang berbicara... (bilang "cukup" untuk memotong)', 'speaking');
+    startInterruptListening();
+
+    speakNextChunk();
+  }
+
+  // Tombol "Tes" di dropdown suara: dengar contoh suara yang lagi
+  // dipilih (Piper atau browser) tanpa perlu mulai panggilan.
+  if (voiceTestBtn) {
+    voiceTestBtn.addEventListener('click', async () => {
+      if (currentAudio) { try { currentAudio.pause(); } catch (err) {} }
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+
+      const { source, id } = parseVoiceValue(currentVoiceValue);
+      const sample = 'Halo, ini contoh suara CLAY.';
+
+      if (source === 'browser') {
+        const voice = browserVoicesCache.find(v => browserVoiceKey(v) === id);
+        const utterance = new SpeechSynthesisUtterance(sample);
+        utterance.lang = voice ? voice.lang : 'id-ID';
+        if (voice) utterance.voice = voice;
+        window.speechSynthesis.speak(utterance);
+        return;
+      }
+
+      const audioUrl = await fetchTtsAudio(sample, id);
+      if (audioUrl) {
+        const testAudio = new Audio(audioUrl);
+        testAudio.onended = () => URL.revokeObjectURL(audioUrl);
+        testAudio.play();
+      }
+    });
+  }
+
+  // Dipanggil saat user mengucapkan "cukup" / "stop" / "berhenti"
+  // di tengah CLAY berbicara.
+  // Kalimat pendek yang diucapkan CLAY begitu dipotong dengan kata
+  // "cukup"/"stop"/dsb. -- sekadar tanda CLAY benar-benar berhenti
+  // dan mendengarkan lagi.
+  const INTERRUPT_ACK = 'Baik Sir.';
+
+  function stopSpeaking() {
+    if (!isSpeaking) return;
+    speakInterrupted = true;
+    speakQueue = [];
+    if (ttsAbortController) { try { ttsAbortController.abort(); } catch (err) {} }
+    if (currentAudio) { try { currentAudio.pause(); } catch (err) {} }
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    currentAudio = null;
+    stopInterruptListening();
+    isSpeaking = false;
+
+    if (callActive) {
+      // CLAY menjawab singkat dulu, lalu otomatis lanjut mendengarkan
+      // lagi setelah kalimat ini selesai diucapkan (lihat finishSpeaking()).
+      addTranscriptRow(INTERRUPT_ACK, 'ai');
+      speak(INTERRUPT_ACK);
+    } else {
+      setVoiceStatus('Tekan "Mulai Panggilan" untuk mulai bicara', '');
+    }
+  }
+
+  // ---------------------------------------------------
+  // SPEECH RECOGNITION (SELALU MENDENGARKAN SAAT PANGGILAN AKTIF)
+  // ---------------------------------------------------
+
+  function resumeListeningSoon() {
+    // Jeda singkat supaya mic tidak langsung merekam sisa
+    // gema/echo dari suara CLAY sendiri.
+    setTimeout(() => {
+      if (callActive && !isSpeaking && !isThinking) startListening();
+    }, 350);
+  }
+
+  function startListening() {
+    if (!recognizer || !callActive || isListening || isSpeaking || isThinking) return;
+
+    try {
+      recognizer.start();
+    } catch (err) {
+      // Sudah berjalan / belum siap -- akan dicoba lagi lewat onend.
+    }
+  }
+
+  if (recognizer) {
+    recognizer.onstart = () => {
+      isListening = true;
+      setVoiceStatus('Mendengarkan... silakan bicara', 'listening');
+    };
+
+    recognizer.onresult = (event) => {
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        if (!result.isFinal) continue;
+
+        const alternative = result[0];
+        const transcript = (alternative.transcript || '').trim();
+        const confidence = typeof alternative.confidence === 'number' ? alternative.confidence : 1;
+
+        if (!transcript) continue;
+
+        // Confidence 0 sering berarti browser tidak melaporkan
+        // skor (bukan berarti tidak jelas), jadi hanya kalimat
+        // yang PUNYA skor dan skornya rendah yang diabaikan.
+        if (confidence > 0 && confidence < CONFIDENCE_THRESHOLD) {
+          setVoiceStatus('Kurang jelas terdengar, coba ucapkan lagi...', 'listening');
+          continue;
+        }
+
+        // Perintah suara "matikan sistem" -- langsung akhiri,
+        // jangan dikirim sebagai pesan chat ke CLAY.
+        if (isEndCallCommand(transcript.toLowerCase())) {
+          try { recognizer.stop(); } catch (err) {}
+          triggerEndCallFarewell();
+          return;
+        }
+
+        // Hentikan recognizer supaya tidak menangkap suara
+        // CLAY sendiri saat nanti berbicara/berpikir.
+        try { recognizer.stop(); } catch (err) {}
+        sendVoiceMessage(transcript);
+        return;
+      }
+    };
+
+    recognizer.onerror = (event) => {
+      isListening = false;
+
+      if (event.error === 'no-speech') {
+        // Wajar terjadi saat menunggu user bicara -- lanjut dengarkan.
+        return;
+      }
+
+      if (event.error === 'not-allowed' || event.error === 'audio-capture') {
+        callActive = false;
+        stopCallTimer();
+        voiceCallBtn.textContent = 'Mulai Panggilan';
+        voiceCallBtn.classList.remove('active');
+        setVoiceStatus('Akses mikrofon ditolak/tidak tersedia. Periksa izin & perangkat mic.', '');
+        return;
+      }
+
+      setVoiceStatus('Gagal menangkap suara (' + event.error + '). Mendengarkan lagi...', 'listening');
+    };
+
+    recognizer.onend = () => {
+      isListening = false;
+      // continuous=true seharusnya tidak berhenti sendiri, tapi
+      // beberapa browser tetap menghentikannya setelah jeda diam
+      // yang lama -- selama panggilan masih aktif, sambung lagi
+      // otomatis supaya mic "tidak pernah berhenti" dari sisi user.
+      if (callActive && !isSpeaking && !isThinking) {
+        setTimeout(startListening, 250);
+      }
+    };
+  } else {
+    setVoiceStatus('Browser ini tidak mendukung input suara. Gunakan Google Chrome.', '');
+  }
+
+  // ---------------------------------------------------
+  // TOMBOL MULAI / AKHIRI PANGGILAN
+  // ---------------------------------------------------
+  //
+  // Dipisah jadi fungsi endCallNow()/startCallNow() supaya bisa
+  // dipanggil juga dari perintah suara "matikan sistem", bukan
+  // cuma dari klik tombol.
+
+  // Bagian akhir yang sesungguhnya menutup panggilan (reset semua
+  // state + tombol). Dipakai baik oleh endCallNow() (klik tombol,
+  // langsung berhenti) maupun oleh finishSpeaking() setelah CLAY
+  // selesai mengucapkan kalimat perpisahan (perintah suara).
+  function finalizeCallStop(statusText) {
+    callActive = false;
+    if (recognizer) { try { recognizer.stop(); } catch (err) {} }
+    stopInterruptListening();
+    isListening = false;
+    stopCallTimer();
+    voiceCallBtn.textContent = 'Mulai Panggilan';
+    voiceCallBtn.classList.remove('active');
+    setVoiceStatus(statusText || 'Panggilan diakhiri. Tekan "Mulai Panggilan" untuk mulai lagi.', '');
+    // Panggilan sudah berakhir -- kalau masih di Mode Voice Call,
+    // dengarkan lagi perintah "Sistem Diaktifkan" untuk sesi berikutnya.
+    if (panelVoice.classList.contains('visible')) startWakeListening();
+  }
+
+  // Dipanggil saat user KLIK TOMBOL "Akhiri Panggilan" -- berhenti
+  // seketika, tanpa kalimat perpisahan (user yang klik tombol tidak
+  // perlu menunggu CLAY selesai bicara dulu).
+  function endCallNow(statusText) {
+    if (!callActive) return;
+    endCallAfterSpeak = false;
+    speakInterrupted = true;
+    speakQueue = [];
+    if (ttsAbortController) { try { ttsAbortController.abort(); } catch (err) {} }
+    if (currentAudio) { try { currentAudio.pause(); } catch (err) {} }
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    currentAudio = null;
+    isSpeaking = false;
+    finalizeCallStop(statusText);
+  }
+
+  // Dipanggil saat user MENGUCAPKAN "matikan sistem" lewat suara --
+  // CLAY menjawab dulu "Yes Sir, Sistem di Matikan", panggilan baru
+  // benar-benar ditutup setelah kalimat itu selesai diputar
+  // (lihat finishSpeaking()).
+  function triggerEndCallFarewell() {
+    if (!callActive || endCallAfterSpeak) return;
+    if (recognizer) { try { recognizer.stop(); } catch (err) {} }
+    stopInterruptListening();
+    isListening = false;
+    addTranscriptRow(END_CALL_FAREWELL, 'ai');
+    endCallAfterSpeak = true;
+    speak(END_CALL_FAREWELL);
+  }
+
+  async function startCallNow() {
+    if (!recognizer || callActive) return;
+
+    // Panggilan mau mulai (baik lewat klik tombol atau perintah suara
+    // "Sistem Diaktifkan") -- matikan dulu recognizer wake-word supaya
+    // tidak rebutan mic dengan recognizer utama.
+    stopWakeListening();
+
+    voiceCallBtn.disabled = true;
+    setVoiceStatus('Menyiapkan mikrofon...', '');
+
+    try {
+      await ensureSelectedMicActive();
+    } catch (err) {
+      voiceCallBtn.disabled = false;
+      setVoiceStatus(err.message || 'Gagal mengakses mikrofon.', '');
+      // Gagal mulai panggilan -- kalau masih di Mode Voice Call,
+      // lanjutkan dengarkan wake-word lagi.
+      if (panelVoice.classList.contains('visible')) startWakeListening();
+      return;
+    }
+
+    voiceCallBtn.disabled = false;
+    callActive = true;
+    voiceCallBtn.textContent = 'Akhiri Panggilan';
+    voiceCallBtn.classList.add('active');
+    startCallTimer();
+    startListening();
+  }
+
+  voiceCallBtn.addEventListener('click', () => {
+    if (callActive) endCallNow();
+    else startCallNow();
+  });
+
+
+</script>
+
+</body>
+</html>

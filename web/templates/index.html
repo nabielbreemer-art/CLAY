@@ -1,0 +1,4828 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script>
+/* CLAY -- penjaga Face ID di sisi browser (dijalankan paling awal).
+   Keamanan sebenarnya ada di server (lihat src/auth.py); ini hanya
+   pelengkap supaya perilakunya sesuai harapan:
+   1. Tab baru wajib scan wajah lagi.
+   2. Kalau server bilang CLAY terkunci -> langsung ke halaman scan.
+   3. Kunci otomatis kalau tidak ada aktivitas. */
+(function () {
+  var tabOk = false;
+  try { tabOk = sessionStorage.getItem('clay_tab_ok') === '1'; } catch (e) { tabOk = true; }
+
+  if (!tabOk) {
+    document.documentElement.style.visibility = 'hidden';
+    window.location.replace('/unlock?reverify=1');
+    return;
+  }
+
+  /* Preferensi UI lama (sebelum rename BREEM -> CLAY) dipindahkan ke kunci baru. */
+  ['language', 'theme', 'text_size', 'enter_to_send', 'voice_style'].forEach(function (k) {
+    try {
+      var old = localStorage.getItem('breem_' + k);
+      if (old !== null && localStorage.getItem('clay_' + k) === null) {
+        localStorage.setItem('clay_' + k, old);
+      }
+    } catch (e) {}
+  });
+
+  var lastActivity = Date.now();
+  var nativeFetch = window.fetch;
+
+  window.fetch = function () {
+    lastActivity = Date.now();
+    return nativeFetch.apply(this, arguments).then(function (res) {
+      if (res.status === 401) {
+        res.clone().json().then(function (d) {
+          if (d && d.locked) {
+            try { sessionStorage.removeItem('clay_tab_ok'); } catch (e) {}
+            window.location.replace('/unlock?reverify=1');
+          }
+        }).catch(function () {});
+      }
+      return res;
+    });
+  };
+
+  var LOCK_MINUTES = {{ lock_minutes|int }};
+
+  if (LOCK_MINUTES > 0) {
+    ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'].forEach(function (evt) {
+      window.addEventListener(evt, function () { lastActivity = Date.now(); }, { passive: true });
+    });
+
+    setInterval(function () {
+      if (Date.now() - lastActivity > LOCK_MINUTES * 60000) {
+        try { sessionStorage.removeItem('clay_tab_ok'); } catch (e) {}
+        window.location.replace('/lock');
+      }
+    }, 15000);
+  }
+})();
+</script>
+<title>CLAY AI</title>
+<link rel="icon" href="{{ url_for('static', filename='logo.png') }}">
+<style>
+
+  :root {
+    --bg:            #05070d;
+    --bg-panel:      #0b0f1a;
+    --bg-sidebar:    #080b14;
+    --bg-bubble-ai:  #10152280;
+    --bg-bubble-me:  #161c2b;
+    --border:        #1e2536;
+    --text:          #e8eaf2;
+    --text-dim:      #7b8299;
+    --cyan:          #22d3ee;
+    --blue:          #3b82f6;
+    --violet:        #8b5cf6;
+    --magenta:       #d946ef;
+    --gradient: linear-gradient(100deg, var(--cyan) 0%, var(--blue) 35%, var(--violet) 68%, var(--magenta) 100%);
+    --chat-font-size: 14.5px;
+  }
+
+  /* TEMA TERANG (Light Mode) -- diaktifkan lewat
+     [data-theme="light"] di elemen <html>, lihat Pengaturan
+     > Tampilan. Semua komponen memakai var(--...) di atas,
+     jadi cukup timpa nilainya di sini untuk ganti tema. */
+  html[data-theme="light"] {
+    --bg:            #f5f6fa;
+    --bg-panel:      #ffffff;
+    --bg-sidebar:    #eef0f6;
+    --bg-bubble-ai:  #eef0f6;
+    --bg-bubble-me:  #e4e9fb;
+    --border:        #dde1ec;
+    --text:          #12141c;
+    --text-dim:      #5b6272;
+  }
+
+  html[data-theme="light"] body {
+    background-image:
+      radial-gradient(circle at 15% 0%, rgba(34,211,238,0.06), transparent 45%),
+      radial-gradient(circle at 85% 100%, rgba(217,70,239,0.06), transparent 45%);
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  body {
+    background-image:
+      radial-gradient(circle at 15% 0%, rgba(34,211,238,0.08), transparent 45%),
+      radial-gradient(circle at 85% 100%, rgba(217,70,239,0.08), transparent 45%);
+  }
+
+  .shell {
+    display: flex;
+    height: 100vh;
+  }
+
+  /* ===================================== */
+  /* SIDEBAR                                */
+  /* ===================================== */
+
+  .sidebar {
+    width: 270px;
+    flex-shrink: 0;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 16px 12px;
+  }
+
+  .sidebar-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 6px 16px;
+  }
+
+  .sidebar-brand img { width: 28px; height: 28px; border-radius: 7px; }
+
+  .sidebar-brand span {
+    font-weight: 700;
+    font-size: 15px;
+    background: var(--gradient);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .new-chat-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-panel);
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-bottom: 14px;
+    transition: border-color 0.15s;
+  }
+
+  .new-chat-btn:hover { border-color: var(--violet); }
+
+  .conv-list {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .conv-list::-webkit-scrollbar { width: 6px; }
+  .conv-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
+
+  .conv-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 9px 10px;
+    border-radius: 9px;
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--text-dim);
+    border: 1px solid transparent;
+  }
+
+  .conv-item:hover { background: var(--bg-panel); color: var(--text); }
+
+  .conv-item.active {
+    background: var(--bg-panel);
+    border-color: var(--violet);
+    color: var(--text);
+  }
+
+  .conv-item .conv-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+  }
+
+  .conv-item .conv-del {
+    opacity: 0;
+    color: var(--text-dim);
+    font-size: 13px;
+    padding: 2px 5px;
+    border-radius: 6px;
+  }
+
+  .conv-item:hover .conv-del { opacity: 1; }
+  .conv-item .conv-del:hover { color: #fca5a5; background: rgba(239,68,68,0.12); }
+
+  .conv-empty {
+    color: var(--text-dim);
+    font-size: 12.5px;
+    padding: 10px;
+    text-align: center;
+  }
+
+  /* --- Kategori sidebar: Disematkan / Obrolan & Tugas --- */
+  .conv-section-label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    padding: 10px 10px 4px;
+  }
+
+  .conv-section-label:first-child { padding-top: 2px; }
+
+  /* --- Menu titik-tiga per chat (Rename / Pin / Hapus) --- */
+  .conv-item .conv-pin-mark {
+    font-size: 11px;
+    opacity: 0.85;
+    flex-shrink: 0;
+  }
+
+  .conv-item .conv-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .conv-item .conv-menu-btn {
+    opacity: 0;
+    color: var(--text-dim);
+    font-size: 14px;
+    line-height: 1;
+    padding: 3px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .conv-item:hover .conv-menu-btn,
+  .conv-item.menu-open .conv-menu-btn { opacity: 1; }
+  .conv-item .conv-menu-btn:hover { background: var(--bg-panel); color: var(--text); }
+
+  .conv-item-wrap { position: relative; }
+
+  .conv-menu {
+    position: absolute;
+    right: 6px;
+    top: calc(100% - 4px);
+    z-index: 30;
+    min-width: 152px;
+    background: var(--bg-panel, #10131f);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 5px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+    display: none;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .conv-menu.open { display: flex; }
+
+  .conv-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    color: var(--text);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .conv-menu-item:hover { background: var(--bg-sidebar); }
+  .conv-menu-item.danger { color: #fca5a5; }
+  .conv-menu-item.danger:hover { background: rgba(239,68,68,0.12); }
+
+  .conv-title-input {
+    flex: 1;
+    background: var(--bg-sidebar);
+    border: 1px solid var(--violet);
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 13px;
+    padding: 3px 6px;
+    outline: none;
+    min-width: 0;
+  }
+
+  .sidebar-footer {
+    position: relative;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    margin-top: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .sidebar-footer .account-trigger {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    min-width: 0;
+    background: none;
+    border: none;
+    padding: 4px;
+    margin: -4px;
+    border-radius: 8px;
+    cursor: pointer;
+    text-align: left;
+    font: inherit;
+    color: inherit;
+  }
+
+  .sidebar-footer .account-trigger:hover { background: var(--bg-panel); }
+
+  .sidebar-footer img {
+    width: 30px; height: 30px; border-radius: 50%;
+    background: var(--bg-panel);
+    flex-shrink: 0;
+  }
+
+  .sidebar-footer .who { flex: 1; line-height: 1.2; overflow: hidden; }
+  .sidebar-footer .who .who-name { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sidebar-footer .who .who-role { font-size: 11px; color: var(--text-dim); }
+
+  .sidebar-footer a.logout-link { display: none; }
+
+  /* --- Popup menu akun (klik nama/logo) --- */
+  .account-menu {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 8px);
+    z-index: 40;
+    background: var(--bg-panel, #10131f);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 6px;
+    box-shadow: 0 14px 34px rgba(0,0,0,0.5);
+    display: none;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .account-menu.open { display: flex; }
+
+  .account-menu-email {
+    padding: 8px 10px 9px;
+    font-size: 12px;
+    color: var(--text-dim);
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .account-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--text);
+    cursor: pointer;
+    white-space: nowrap;
+    background: none;
+    border: none;
+    text-align: left;
+    font-family: inherit;
+    width: 100%;
+  }
+
+  .account-menu-item:hover { background: var(--bg-sidebar); }
+  .account-menu-item.danger { color: #fca5a5; }
+  .account-menu-item.danger:hover { background: rgba(239,68,68,0.12); }
+
+  .account-menu-icon { width: 16px; text-align: center; flex-shrink: 0; }
+
+  /* --- Modal: Choose your language --- */
+  .lang-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    background: rgba(3, 5, 10, 0.7);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+
+  .lang-modal-overlay.open { display: flex; }
+
+  .lang-modal {
+    background: var(--bg-panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    width: 100%;
+    max-width: 700px;
+    max-height: 86vh;
+    overflow-y: auto;
+    border-radius: 16px;
+    padding: 28px 32px 32px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.55);
+  }
+
+  .lang-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 22px;
+  }
+
+  .lang-modal-header h2 {
+    font-size: 20px;
+    font-weight: 700;
+    margin: 0;
+    color: var(--text);
+  }
+
+  .lang-modal-close {
+    background: none;
+    border: none;
+    font-size: 18px;
+    line-height: 1;
+    color: var(--text-dim);
+    cursor: pointer;
+    padding: 4px;
+    border-radius: 6px;
+  }
+
+  .lang-modal-close:hover { background: var(--bg-sidebar); color: var(--text); }
+
+  .lang-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px 20px;
+  }
+
+  .lang-option {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    cursor: pointer;
+    background: none;
+    border: 1px solid transparent;
+    text-align: left;
+    font-family: inherit;
+  }
+
+  .lang-option:hover { background: var(--bg-sidebar); }
+
+  .lang-option.selected {
+    background: rgba(139, 92, 246, 0.12);
+    border-color: var(--violet);
+  }
+
+  .lang-option-text { min-width: 0; }
+  .lang-option-native { font-size: 13.5px; font-weight: 600; color: var(--text); }
+  .lang-option-english { font-size: 12px; color: var(--text-dim); margin-top: 1px; }
+
+  .lang-option-check {
+    color: var(--violet);
+    font-size: 13px;
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  @media (max-width: 640px) {
+    .lang-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+
+  @media (max-width: 420px) {
+    .lang-grid { grid-template-columns: 1fr; }
+  }
+
+  /* --- Modal: About CLAY AI --- */
+  .about-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    background: rgba(3, 5, 10, 0.7);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+
+  .about-modal-overlay.open { display: flex; }
+
+  .about-modal {
+    background: var(--bg-panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    width: 100%;
+    max-width: 620px;
+    max-height: 86vh;
+    overflow-y: auto;
+    border-radius: 16px;
+    padding: 28px 32px 32px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.55);
+  }
+
+  .about-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+
+  .about-modal-header h2 {
+    font-size: 20px;
+    font-weight: 700;
+    margin: 0;
+    color: var(--text);
+  }
+
+  .about-modal-close {
+    background: none;
+    border: none;
+    font-size: 18px;
+    line-height: 1;
+    color: var(--text-dim);
+    cursor: pointer;
+    padding: 4px;
+    border-radius: 6px;
+  }
+
+  .about-modal-close:hover { background: var(--bg-sidebar); color: var(--text); }
+
+  .about-identity {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 18px 4px 20px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 18px;
+  }
+
+  .about-identity img {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    object-fit: cover;
+    flex-shrink: 0;
+    box-shadow: 0 6px 18px rgba(139, 92, 246, 0.25);
+  }
+
+  .about-identity-text { min-width: 0; }
+
+  .about-identity-name-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .about-identity-name {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .about-version-badge {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--cyan);
+    background: rgba(34, 211, 238, 0.12);
+    border: 1px solid rgba(34, 211, 238, 0.3);
+    border-radius: 999px;
+    padding: 2px 9px;
+  }
+
+  .about-identity-creator {
+    font-size: 12.5px;
+    color: var(--text-dim);
+    margin-top: 3px;
+  }
+
+  .about-tagline {
+    font-size: 13.5px;
+    line-height: 1.6;
+    color: var(--text);
+    margin: 0 0 22px;
+  }
+
+  .about-section { margin-bottom: 20px; }
+
+  .about-section:last-child { margin-bottom: 0; }
+
+  .about-section-title {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin: 0 0 10px;
+  }
+
+  .about-feature-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .about-feature-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .about-feature-icon {
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: rgba(139, 92, 246, 0.12);
+    border: 1px solid rgba(139, 92, 246, 0.3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+  }
+
+  .about-feature-text { min-width: 0; }
+  .about-feature-title { font-size: 13.5px; font-weight: 600; color: var(--text); }
+  .about-feature-desc { font-size: 12.5px; color: var(--text-dim); margin-top: 2px; line-height: 1.55; }
+
+  .about-info-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .about-info-row:last-child { border-bottom: none; }
+
+  .about-info-label { font-size: 12.5px; font-weight: 600; color: var(--text); flex-shrink: 0; }
+  .about-info-value { font-size: 12px; color: var(--text-dim); text-align: right; line-height: 1.5; }
+
+  .about-note {
+    font-size: 12px;
+    color: var(--text-dim);
+    line-height: 1.6;
+    margin: 0 0 8px;
+  }
+
+  .about-note.disclaimer {
+    color: #f0b95a;
+  }
+
+  .about-modal-footer {
+    margin-top: 22px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--text-dim);
+    text-align: center;
+  }
+
+  /* ===================================== */
+  /* APP (chat column)                      */
+  /* ===================================== */
+
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    flex: 1;
+    min-width: 0;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 18px 22px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(11,15,26,0.7);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+
+  header img { width: 34px; height: 34px; border-radius: 8px; flex-shrink: 0; }
+
+  .sidebar-toggle-btn {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--bg-panel);
+    color: var(--text);
+    padding: 0;
+    cursor: pointer;
+  }
+
+  .sidebar-toggle-btn:hover { border-color: var(--violet); }
+
+  .sidebar-toggle-btn svg { width: 17px; height: 17px; stroke: var(--text); }
+
+  .sidebar-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+    background: rgba(3, 5, 10, 0.6);
+  }
+
+  .sidebar-backdrop.open { display: block; }
+
+  header .title { display: flex; flex-direction: column; line-height: 1.25; }
+
+  header .title .name {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    background: var(--gradient);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  header .title .status {
+    font-size: 12px;
+    color: var(--text-dim);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--cyan);
+    box-shadow: 0 0 6px var(--cyan);
+  }
+
+  .dot.offline { background: #ef4444; box-shadow: 0 0 6px #ef4444; }
+
+  .goal-btn {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg-panel);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .goal-btn:hover { border-color: var(--violet); }
+  .goal-btn.has-goal { border-color: var(--cyan, #22d3ee); background: rgba(34,211,238,0.1); }
+
+  .goal-modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(5,7,15,0.72);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 300;
+    padding: 20px;
+  }
+
+  .goal-modal-overlay[hidden] { display: none; }
+
+  .goal-modal {
+    width: 100%;
+    max-width: 480px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 22px;
+  }
+
+  .goal-modal h3 {
+    margin: 0 0 6px;
+    font-size: 16px;
+    font-weight: 700;
+  }
+
+  .goal-modal p.goal-hint {
+    margin: 0 0 14px;
+    font-size: 12.5px;
+    color: var(--text-dim, #8b93a7);
+    line-height: 1.5;
+  }
+
+  .goal-modal textarea {
+    width: 100%;
+    min-height: 110px;
+    resize: vertical;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg-input, #0f1320);
+    color: var(--text);
+    padding: 12px;
+    font-size: 13.5px;
+    font-family: inherit;
+    line-height: 1.5;
+  }
+
+  .goal-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 16px;
+  }
+
+  .goal-modal-actions button {
+    padding: 9px 16px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+  }
+
+  .goal-modal-actions button.primary {
+    border: none;
+    background: linear-gradient(90deg, var(--cyan, #22d3ee), var(--violet));
+    color: #0b0d16;
+  }
+
+  .goal-modal-actions button.danger {
+    border-color: rgba(239,68,68,0.4);
+    color: #f87171;
+  }
+
+  /* --- Modal: Konfirmasi (pengganti confirm() bawaan browser) --- */
+
+  .confirm-modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(5,7,15,0.72);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 320;
+    padding: 20px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+  }
+
+  .confirm-modal-overlay.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .confirm-modal {
+    width: 100%;
+    max-width: 400px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.55);
+    transform: scale(0.94) translateY(6px);
+    transition: transform 0.15s ease;
+  }
+
+  .confirm-modal-overlay.open .confirm-modal {
+    transform: scale(1) translateY(0);
+  }
+
+  .confirm-modal-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    margin-bottom: 14px;
+  }
+
+  .confirm-modal-icon.danger {
+    background: rgba(239,68,68,0.12);
+    border: 1px solid rgba(239,68,68,0.3);
+  }
+
+  .confirm-modal-icon.neutral {
+    background: rgba(139,92,246,0.12);
+    border: 1px solid rgba(139,92,246,0.3);
+  }
+
+  .confirm-modal h3 {
+    margin: 0 0 8px;
+    font-size: 15.5px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .confirm-modal p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--text-dim);
+  }
+
+  .confirm-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 22px;
+  }
+
+  .confirm-modal-actions button {
+    padding: 9px 16px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+  }
+
+  .confirm-modal-actions button:hover { border-color: var(--text-dim); }
+
+  .confirm-modal-actions button.confirm-danger {
+    border: none;
+    background: linear-gradient(90deg, #ef4444, #f43f5e);
+    color: #fff;
+  }
+
+  .confirm-modal-actions button.confirm-danger:hover { opacity: 0.9; }
+
+  /* ===================================== */
+  /* TOKEN USAGE (header)                   */
+  /* ===================================== */
+
+  .token-usage {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg-panel);
+    cursor: default;
+    white-space: nowrap;
+  }
+
+  .token-usage .tu-label {
+    font-size: 11px;
+    color: var(--text-dim);
+    font-weight: 600;
+    letter-spacing: 0.3px;
+  }
+
+  .token-usage .tu-track {
+    width: 64px;
+    height: 6px;
+    border-radius: 4px;
+    background: #1b2233;
+    overflow: hidden;
+  }
+
+  .token-usage .tu-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 4px;
+    background: var(--gradient);
+    transition: width 0.35s ease, background 0.35s ease;
+  }
+
+  .token-usage.tu-warn .tu-fill { background: linear-gradient(100deg, #f59e0b, #f97316); }
+  .token-usage.tu-danger .tu-fill { background: linear-gradient(100deg, #ef4444, #f43f5e); }
+
+  .token-usage .tu-pct {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text);
+    min-width: 34px;
+    text-align: right;
+  }
+
+  @media (max-width: 720px) {
+    .token-usage .tu-label { display: none; }
+    .token-usage .tu-track { width: 42px; }
+  }
+
+  /* ===================================== */
+  /* CHAT AREA                              */
+  /* ===================================== */
+
+  main {
+    flex: 1;
+    overflow-y: auto;
+    padding: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  main::-webkit-scrollbar { width: 8px; }
+  main::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
+
+  .empty-state {
+    margin: auto;
+    text-align: center;
+    color: var(--text-dim);
+    max-width: 320px;
+  }
+
+  .empty-state .glyph { width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 16px; }
+  .empty-state h2 { color: var(--text); font-size: 16px; margin: 0 0 6px; }
+  .empty-state p { font-size: 13px; line-height: 1.5; margin: 0; }
+
+  .row { display: flex; max-width: 78%; }
+  .row.me { align-self: flex-end; justify-content: flex-end; }
+  .row.ai { align-self: flex-start; }
+
+  .bubble {
+    padding: 11px 15px;
+    border-radius: 16px;
+    font-size: var(--chat-font-size, 14.5px);
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .row.me .bubble {
+    background: var(--bg-bubble-me);
+    border: 1px solid var(--border);
+    border-bottom-right-radius: 4px;
+  }
+
+  .row.ai .bubble {
+    background: var(--bg-bubble-ai);
+    border: 1px solid #2a2140;
+    border-bottom-left-radius: 4px;
+    position: relative;
+  }
+
+  .row.ai .bubble::before {
+    content: "";
+    position: absolute;
+    left: -1px; top: -1px; bottom: -1px;
+    width: 3px;
+    border-radius: 16px 0 0 16px;
+    background: var(--gradient);
+  }
+
+  .row.ai .bubble.error { border-color: #7f1d1d; color: #fca5a5; }
+  .row.ai .bubble.error::before { background: #ef4444; }
+
+  .bubble-image {
+    display: block;
+    max-width: 100%;
+    max-height: 320px;
+    border-radius: 12px;
+    object-fit: cover;
+    cursor: zoom-in;
+  }
+
+  .bubble-image + .bubble-text {
+    margin-top: 8px;
+  }
+
+  .bubble-text {
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  /* ===================================== */
+  /* PESAN AI YANG DIRAPIKAN (markdown ringan) */
+  /* ===================================== */
+  /* Bubble user (row.me) TETAP pakai white-space:pre-wrap biasa      */
+  /* (lihat .bubble di atas) -- yang dirapikan cuma balasan CLAY.    */
+
+  .bubble.rendered-md { white-space: normal; }
+  .bubble.rendered-md p { margin: 0 0 10px; }
+  .bubble.rendered-md p:last-child { margin-bottom: 0; }
+  .bubble.rendered-md h1, .bubble.rendered-md h2, .bubble.rendered-md h3,
+  .bubble.rendered-md h4, .bubble.rendered-md h5, .bubble.rendered-md h6 {
+    margin: 14px 0 8px; color: var(--text); line-height: 1.3;
+  }
+  .bubble.rendered-md h1:first-child, .bubble.rendered-md h2:first-child,
+  .bubble.rendered-md h3:first-child { margin-top: 0; }
+  .bubble.rendered-md h1 { font-size: 17.5px; }
+  .bubble.rendered-md h2 { font-size: 16px; }
+  .bubble.rendered-md h3 { font-size: 14.5px; }
+  .bubble.rendered-md ul.msg-list, .bubble.rendered-md ol.msg-list {
+    margin: 0 0 10px; padding-left: 22px;
+  }
+  .bubble.rendered-md ul.msg-list:last-child,
+  .bubble.rendered-md ol.msg-list:last-child { margin-bottom: 0; }
+  .bubble.rendered-md li { margin: 3px 0; }
+  .bubble.rendered-md strong { color: var(--text); font-weight: 600; }
+  .bubble.rendered-md em { color: var(--text-dim); }
+  .bubble.rendered-md code.inline-code {
+    background: #ffffff14; border: 1px solid var(--border);
+    padding: 1px 6px; border-radius: 5px;
+    font-family: 'Cascadia Code', Consolas, monospace; font-size: 12.5px;
+  }
+
+  /* Tabel markdown (| kolom | kolom |) -- dirender jadi <table> asli,   */
+  /* bukan ditampilkan apa adanya sebagai teks bergaris "|---|---|".    */
+  .bubble.rendered-md .msg-table-wrap {
+    margin: 10px 0; overflow-x: auto; border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .bubble.rendered-md .msg-table-wrap:first-child { margin-top: 0; }
+  .bubble.rendered-md .msg-table-wrap:last-child { margin-bottom: 0; }
+  .bubble.rendered-md table.msg-table {
+    width: 100%; min-width: 320px; border-collapse: collapse; font-size: 12.5px;
+  }
+  .bubble.rendered-md table.msg-table th,
+  .bubble.rendered-md table.msg-table td {
+    padding: 8px 12px; text-align: left; vertical-align: top;
+    border-bottom: 1px solid var(--border);
+  }
+  .bubble.rendered-md table.msg-table th {
+    background: #0d1220; color: var(--text); font-weight: 600; white-space: nowrap;
+  }
+  .bubble.rendered-md table.msg-table tbody tr:last-child td { border-bottom: none; }
+  .bubble.rendered-md table.msg-table tbody tr:nth-child(even) { background: #ffffff08; }
+  .bubble.rendered-md table.msg-table tbody tr:hover { background: #ffffff10; }
+  .bubble.rendered-md .msg-table-wrap::-webkit-scrollbar { height: 6px; }
+  .bubble.rendered-md .msg-table-wrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
+
+  .code-block {
+    margin: 8px 0; border: 1px solid var(--border); border-radius: 10px;
+    overflow: hidden; background: #05070d;
+  }
+  .code-block:first-child { margin-top: 0; }
+  .code-block:last-child { margin-bottom: 0; }
+  .code-block-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 7px 12px; background: #0d1220; border-bottom: 1px solid var(--border);
+  }
+  .code-lang { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; }
+  .code-copy-btn {
+    background: transparent; border: 1px solid var(--border); color: var(--text-dim);
+    font-size: 11.5px; padding: 3px 10px; border-radius: 6px; cursor: pointer;
+    transition: all 0.15s ease; font-family: inherit;
+  }
+  .code-copy-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+  .code-copy-btn.copied { border-color: #22c55e; color: #22c55e; }
+  .code-block pre { margin: 0; padding: 12px; overflow-x: auto; }
+  .code-block pre code {
+    font-family: 'Cascadia Code', Consolas, monospace; font-size: 12.5px;
+    line-height: 1.55; color: #d7dae2; white-space: pre;
+  }
+  .code-block pre::-webkit-scrollbar { height: 6px; }
+  .code-block pre::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
+
+  .typing { display: inline-flex; gap: 4px; padding: 4px 2px; }
+  .typing span {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--text-dim);
+    animation: bounce 1.2s infinite ease-in-out;
+  }
+  .typing span:nth-child(2) { animation-delay: 0.15s; }
+  .typing span:nth-child(3) { animation-delay: 0.3s; }
+
+  @keyframes bounce {
+    0%, 60%, 100% { transform: translateY(0); opacity: 0.5; }
+    30% { transform: translateY(-4px); opacity: 1; }
+  }
+
+  /* ===================================== */
+  /* SETTINGS MODAL                         */
+  /* ===================================== */
+
+  .settings-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    background: rgba(3, 5, 10, 0.7);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+
+  .settings-modal-overlay.open { display: flex; }
+
+  .settings-modal {
+    position: relative;
+    background: var(--bg-panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    width: 100%;
+    max-width: 760px;
+    height: 640px;
+    max-height: 86vh;
+    border-radius: 16px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.55);
+    overflow: hidden;
+  }
+
+  .settings-modal-close {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    z-index: 2;
+    background: none;
+    border: none;
+    font-size: 20px;
+    line-height: 1;
+    color: var(--text-dim);
+    cursor: pointer;
+    padding: 6px;
+    border-radius: 8px;
+  }
+
+  .settings-modal-close:hover { background: var(--bg-sidebar); color: var(--text); }
+
+  .settings-modal-body {
+    display: flex;
+    height: 100%;
+  }
+
+  /* --- Left nav (category list) --- */
+
+  .settings-nav {
+    flex: 0 0 210px;
+    width: 210px;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border);
+    padding: 18px 10px;
+    overflow-y: auto;
+  }
+
+  .settings-nav-title {
+    font-size: 17px;
+    font-weight: 700;
+    margin: 0 0 14px;
+    padding: 0 10px;
+    color: var(--text);
+  }
+
+  .settings-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    font-size: 13.5px;
+    font-weight: 600;
+    font-family: inherit;
+    text-align: left;
+    padding: 9px 10px;
+    border-radius: 9px;
+    cursor: pointer;
+    margin-bottom: 2px;
+  }
+
+  .settings-nav-item svg {
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+    stroke: currentColor;
+  }
+
+  .settings-nav-item:hover { background: rgba(255,255,255,0.05); color: var(--text); }
+
+  .settings-nav-item.active {
+    background: var(--gradient);
+    color: #fff;
+  }
+
+  /* --- Right content pane --- */
+
+  .settings-content {
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
+    padding: 22px 30px 28px;
+  }
+
+  .settings-panel { display: none; }
+  .settings-panel.active { display: block; }
+
+  .settings-panel-title {
+    font-size: 16px;
+    font-weight: 700;
+    margin: 0 0 18px;
+    color: var(--text);
+  }
+
+  .settings-panel-back {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    font-size: 13px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    padding: 4px 4px 16px;
+  }
+
+  .settings-panel-back:hover { color: var(--text); }
+
+  .settings-section { margin-bottom: 22px; }
+  .settings-section:last-child { margin-bottom: 0; }
+
+  .settings-section-title {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin: 0 0 12px;
+  }
+
+  /* --- Avatar upload --- */
+
+  .settings-avatar-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+
+  .settings-avatar-preview {
+    width: 56px;
+    height: 56px;
+    border-radius: 14px;
+    object-fit: cover;
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .settings-avatar-actions { display: flex; flex-direction: column; gap: 4px; }
+
+  .settings-btn-secondary {
+    background: var(--bg-sidebar);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    width: fit-content;
+  }
+
+  .settings-btn-secondary:hover { border-color: var(--violet); }
+
+  .settings-avatar-hint { font-size: 11.5px; color: var(--text-dim); }
+
+  /* --- Fields (text input + save) --- */
+
+  .settings-field { margin-bottom: 14px; }
+  .settings-field:last-child { margin-bottom: 0; }
+
+  .settings-field-label {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-dim);
+    margin-bottom: 6px;
+  }
+
+  .settings-field-row {
+    display: flex;
+    gap: 8px;
+  }
+
+  .settings-input {
+    flex: 1;
+    min-width: 0;
+    background: var(--bg-sidebar);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 13.5px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    font-family: inherit;
+  }
+
+  .settings-input:focus { outline: none; border-color: var(--violet); }
+
+  .settings-save-btn {
+    background: var(--gradient);
+    border: none;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 0 16px;
+    border-radius: 10px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .settings-save-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .settings-field-msg {
+    font-size: 12px;
+    margin-top: 6px;
+    min-height: 15px;
+  }
+
+  .settings-field-msg.ok { color: #22c55e; }
+  .settings-field-msg.error { color: #f87171; }
+
+  /* --- Toggle switch (Enter-to-send, Light mode) --- */
+
+  .settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+  }
+
+  .settings-row + .settings-row { border-top: 1px solid var(--border); }
+
+  .settings-row-text { min-width: 0; }
+  .settings-row-title { font-size: 13.5px; font-weight: 600; color: var(--text); }
+  .settings-row-desc { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+
+  .settings-toggle {
+    position: relative;
+    width: 42px;
+    height: 24px;
+    flex-shrink: 0;
+    border-radius: 999px;
+    background: var(--bg-sidebar);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+
+  .settings-toggle::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    transition: transform 0.15s ease, background 0.15s ease;
+  }
+
+  .settings-toggle.on {
+    background: var(--gradient);
+    border-color: transparent;
+  }
+
+  .settings-toggle.on::after {
+    transform: translateX(18px);
+    background: #fff;
+  }
+
+  /* --- Segmented control (Text size) --- */
+
+  .settings-segmented {
+    display: flex;
+    background: var(--bg-sidebar);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 3px;
+    gap: 3px;
+  }
+
+  .settings-segmented-option {
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .settings-segmented-option.active {
+    background: var(--gradient);
+    color: #fff;
+  }
+
+  /* --- Data actions (export / danger zone) --- */
+
+  .settings-action-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    background: var(--bg-sidebar);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 11px 14px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-family: inherit;
+    margin-bottom: 8px;
+  }
+
+  .settings-action-btn:last-child { margin-bottom: 0; }
+  .settings-action-btn:hover { border-color: var(--violet); }
+
+  .settings-action-btn.danger {
+    color: #f87171;
+    border-color: rgba(248, 113, 113, 0.3);
+    background: rgba(248, 113, 113, 0.06);
+  }
+
+  .settings-action-btn.danger:hover { border-color: #f87171; }
+
+  /* --- Mobile: drill-down (list -> panel) like ChatGPT --- */
+
+  @media (max-width: 640px) {
+    .settings-modal { max-width: 420px; height: 560px; max-height: 90vh; }
+
+    .settings-nav {
+      flex: 1 1 auto;
+      width: 100%;
+      border-right: none;
+    }
+
+    .settings-content { flex: 1 1 auto; padding: 18px 18px 24px; }
+
+    /* Default: show only the nav list */
+    .settings-modal-body .settings-content { display: none; }
+
+    .settings-modal-body.mobile-panel-open .settings-nav { display: none; }
+    .settings-modal-body.mobile-panel-open .settings-content { display: block; }
+
+    .settings-panel-back { display: flex; }
+  }
+
+  /* ===================================== */
+  /* INPUT BAR                              */
+  /* ===================================== */
+
+  form.chat-form {
+    display: flex;
+    gap: 10px;
+    padding: 16px 22px 22px;
+    border-top: 1px solid var(--border);
+    background: rgba(11,15,26,0.7);
+  }
+
+  textarea {
+    flex: 1;
+    resize: none;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px 14px;
+    color: var(--text);
+    font-size: 14.5px;
+    font-family: inherit;
+    max-height: 140px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+
+  textarea:focus { border-color: var(--violet); }
+  textarea::placeholder { color: var(--text-dim); }
+
+  button {
+    border: none;
+    border-radius: 14px;
+    padding: 0 22px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #05070d;
+    background: var(--gradient);
+    cursor: pointer;
+    transition: opacity 0.15s, transform 0.1s;
+  }
+
+  button:hover:not(:disabled) { opacity: 0.9; }
+  button:active:not(:disabled) { transform: scale(0.97); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  #attachBtn {
+    flex: 0 0 auto;
+    align-self: flex-end;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 14px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-size: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #attachBtn:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--violet);
+    opacity: 1;
+  }
+
+  .attachment-preview {
+    display: flex;
+    margin: 0 22px;
+  }
+
+  .attachment-preview[hidden] {
+    display: none;
+  }
+
+  .attachment-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    max-width: 260px;
+  }
+
+  .attachment-icon {
+    flex: 0 0 auto;
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    background: var(--gradient);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    overflow: hidden;
+  }
+
+  .attachment-icon img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .attachment-info {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .attachment-filename {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .attachment-type {
+    font-size: 11.5px;
+    color: var(--text-dim);
+  }
+
+  .attachment-remove-btn {
+    flex: 0 0 auto;
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    font-size: 17px;
+    line-height: 1;
+    padding: 4px;
+    cursor: pointer;
+    border-radius: 6px;
+  }
+
+  .attachment-remove-btn:hover {
+    color: var(--text);
+    background: rgba(255,255,255,0.08);
+  }
+
+  @media (max-width: 780px) {
+    .sidebar { position: fixed; z-index: 20; height: 100vh; transform: translateX(-100%); transition: transform 0.2s; box-shadow: 0 0 0 rgba(0,0,0,0); }
+    .sidebar.open { transform: translateX(0); box-shadow: 20px 0 50px rgba(0,0,0,0.4); }
+    .shell { position: relative; }
+    .sidebar-toggle-btn { display: flex; }
+  }
+
+  @media (max-width: 480px) {
+    header { padding: 14px 16px; }
+    main { padding: 16px; }
+    form.chat-form { padding: 12px 16px 16px; }
+    .row { max-width: 88%; }
+  }
+
+</style>
+</head>
+<body>
+
+  <div class="shell">
+
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <img src="{{ url_for('static', filename='logo.png') }}" alt="CLAY AI">
+        <span>CLAY AI</span>
+      </div>
+
+      <button class="new-chat-btn" id="newChatBtn" type="button" data-i18n="new_chat">+ Chat Baru</button>
+
+      <div class="conv-list" id="convList">
+        <div class="conv-empty" data-i18n="loading_history">Memuat riwayat chat...</div>
+      </div>
+
+      <div class="sidebar-footer" id="sidebarFooter">
+        <button class="account-trigger" id="accountTrigger" type="button">
+          {% if user.avatar_url %}
+          <img src="{{ resolve_avatar_url(user.avatar_url) }}" alt="{{ user.name }}">
+          {% else %}
+          <img src="{{ url_for('static', filename='logo.png') }}" alt="{{ user.name }}">
+          {% endif %}
+          <div class="who">
+            <div class="who-name">{{ user.name }}</div>
+            <div class="who-role" data-i18n="role_owner">Pemilik</div>
+          </div>
+        </button>
+
+        <div class="account-menu" id="accountMenu">
+          <div class="account-menu-email" data-i18n="menu_faceid_locked">Terkunci dengan Face ID</div>
+          <button type="button" class="account-menu-item" id="accountMenuSettings">
+            <span class="account-menu-icon">&#9881;</span> <span data-i18n="menu_settings">Settings</span>
+          </button>
+          <button type="button" class="account-menu-item" id="accountMenuLanguage">
+            <span class="account-menu-icon">&#127760;</span> <span data-i18n="menu_language">Language</span>
+          </button>
+          <button type="button" class="account-menu-item" id="accountMenuAbout">
+            <span class="account-menu-icon">&#8505;</span> <span data-i18n="menu_about">About CLAY AI</span>
+          </button>
+          <a href="{{ url_for('auth.lock_now') }}" class="account-menu-item danger" id="accountMenuLogout">
+            <span class="account-menu-icon">&#128274;</span> <span data-i18n="menu_lock">Kunci CLAY</span>
+          </a>
+        </div>
+      </div>
+    </aside>
+
+    <div class="lang-modal-overlay" id="langModalOverlay">
+      <div class="lang-modal" id="langModal">
+        <div class="lang-modal-header">
+          <h2 data-i18n="lang_modal_title">Choose your language</h2>
+          <button type="button" class="lang-modal-close" id="langModalClose">&#10005;</button>
+        </div>
+        <div class="lang-grid" id="langGrid"></div>
+      </div>
+    </div>
+
+    <div class="about-modal-overlay" id="aboutModalOverlay">
+      <div class="about-modal" id="aboutModal">
+        <div class="about-modal-header">
+          <h2 data-i18n="about_modal_title">About CLAY AI</h2>
+          <button type="button" class="about-modal-close" id="aboutModalClose">&#10005;</button>
+        </div>
+
+        <div class="about-identity">
+          <img src="{{ url_for('static', filename='logo.png') }}" alt="CLAY AI">
+          <div class="about-identity-text">
+            <div class="about-identity-name-row">
+              <span class="about-identity-name">CLAY AI</span>
+              <span class="about-version-badge" data-i18n="about_version_label">Version 1.0</span>
+            </div>
+            <div class="about-identity-creator">
+              <span data-i18n="about_creator_label">Created by</span> Nabiel Michael Breemer, S. Tr. TI (NnaellL)
+            </div>
+          </div>
+        </div>
+
+        <p class="about-tagline" data-i18n="about_tagline">CLAY is your personal AI assistant.</p>
+
+        <div class="about-section">
+          <h3 class="about-section-title" data-i18n="about_section_features">Key Features</h3>
+          <div class="about-feature-list">
+            <div class="about-feature-item">
+              <span class="about-feature-icon">&#129504;</span>
+              <div class="about-feature-text">
+                <div class="about-feature-title" data-i18n="about_feature_memory_title">Long-term Memory</div>
+                <div class="about-feature-desc" data-i18n="about_feature_memory_desc">CLAY remembers.</div>
+              </div>
+            </div>
+            <div class="about-feature-item">
+              <span class="about-feature-icon">&#128172;</span>
+              <div class="about-feature-text">
+                <div class="about-feature-title" data-i18n="about_feature_chat_title">Chat Mode</div>
+                <div class="about-feature-desc" data-i18n="about_feature_chat_desc">Talk to CLAY.</div>
+              </div>
+            </div>
+            <div class="about-feature-item">
+              <span class="about-feature-icon">&#127760;</span>
+              <div class="about-feature-text">
+                <div class="about-feature-title" data-i18n="about_feature_lang_title">Multi-language Support</div>
+                <div class="about-feature-desc" data-i18n="about_feature_lang_desc">11 languages.</div>
+              </div>
+            </div>
+            <div class="about-feature-item">
+              <span class="about-feature-icon">&#128190;</span>
+              <div class="about-feature-text">
+                <div class="about-feature-title" data-i18n="about_feature_history_title">Saved Chat History</div>
+                <div class="about-feature-desc" data-i18n="about_feature_history_desc">Saved automatically.</div>
+              </div>
+            </div>
+            <div class="about-feature-item">
+              <span class="about-feature-icon">&#128247;</span>
+              <div class="about-feature-text">
+                <div class="about-feature-title" data-i18n="about_feature_files_title">Image &amp; File Understanding</div>
+                <div class="about-feature-desc" data-i18n="about_feature_files_desc">Attach a photo or document and CLAY will read it.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="about-section">
+          <h3 class="about-section-title" data-i18n="about_section_tech">Technical Info</h3>
+          <div class="about-info-row">
+            <span class="about-info-label" data-i18n="about_tech_engine_label">AI Engine</span>
+            <span class="about-info-value" data-i18n="about_tech_engine_desc">Powered by Groq.</span>
+          </div>
+          <div class="about-info-row">
+            <span class="about-info-label" data-i18n="about_tech_feedback_label">Feedback &amp; Bug Reports</span>
+            <span class="about-info-value" data-i18n="about_tech_feedback_desc">Contact the admin.</span>
+          </div>
+        </div>
+
+        <div class="about-section">
+          <h3 class="about-section-title" data-i18n="about_section_privacy">Privacy &amp; Trust</h3>
+          <p class="about-note" data-i18n="about_privacy_text">Your data is stored securely.</p>
+          <p class="about-note disclaimer" data-i18n="about_disclaimer_text">CLAY can make mistakes.</p>
+        </div>
+
+        <div class="about-modal-footer" data-i18n="about_footer_note">CLAY AI — built with care by NnaellL.</div>
+      </div>
+    </div>
+
+    <div class="settings-modal-overlay" id="settingsModalOverlay">
+      <div class="settings-modal">
+        <button type="button" class="settings-modal-close" id="settingsModalCloseBtn" aria-label="Tutup">&times;</button>
+
+        <div class="settings-modal-body" id="settingsModalBody">
+          <!-- ============ NAV ============ -->
+          <nav class="settings-nav" id="settingsNav">
+            <h2 class="settings-nav-title" data-i18n="settings_modal_title">Pengaturan</h2>
+
+            <button type="button" class="settings-nav-item active" data-panel="profil">
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21a8 8 0 0 0-16 0"></path><circle cx="12" cy="7" r="4"></circle></svg>
+              <span data-i18n="settings_section_profile">Profil</span>
+            </button>
+
+            <button type="button" class="settings-nav-item" data-panel="tampilan">
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+              <span data-i18n="settings_section_display">Tampilan</span>
+            </button>
+
+            <button type="button" class="settings-nav-item" data-panel="chat">
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+              <span data-i18n="settings_section_chat">Chat</span>
+            </button>
+
+            <button type="button" class="settings-nav-item" data-panel="data">
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>
+              <span data-i18n="settings_section_data">Data</span>
+            </button>
+          </nav>
+
+          <!-- ============ CONTENT ============ -->
+          <div class="settings-content" id="settingsContent">
+
+            <!-- ============ PROFIL ============ -->
+            <div class="settings-panel active" data-panel="profil">
+              <button type="button" class="settings-panel-back" data-back>&#8592; <span data-i18n="settings_modal_title">Pengaturan</span></button>
+              <h3 class="settings-panel-title" data-i18n="settings_section_profile">Profil</h3>
+
+              <div class="settings-avatar-row">
+                <img class="settings-avatar-preview" id="settingsAvatarPreview" src="{{ resolve_avatar_url(user.avatar_url) or url_for('static', filename='logo.png') }}" alt="Foto profil">
+                <div class="settings-avatar-actions">
+                  <input type="file" id="settingsAvatarInput" accept=".png,.jpg,.jpeg,.webp,.gif" hidden>
+                  <button type="button" class="settings-btn-secondary" id="settingsAvatarBtn" data-i18n="settings_change_photo">Ganti Foto</button>
+                  <span class="settings-avatar-hint" data-i18n="settings_photo_hint">PNG/JPG, maks 5MB</span>
+                </div>
+              </div>
+
+              <div class="settings-field">
+                <label class="settings-field-label" data-i18n="settings_display_name">Nama Tampilan</label>
+                <div class="settings-field-row">
+                  <input type="text" class="settings-input" id="settingsNameInput" value="{{ user.name }}" maxlength="255">
+                  <button type="button" class="settings-save-btn" id="settingsNameSaveBtn" data-i18n="settings_save">Simpan</button>
+                </div>
+                <div class="settings-field-msg" id="settingsNameMsg"></div>
+              </div>
+
+              <div class="settings-field">
+                <label class="settings-field-label" data-i18n="settings_faceid">Face ID</label>
+                <div class="settings-field-row">
+                  <button type="button" class="settings-btn-secondary" id="settingsFaceReenrollBtn" data-i18n="settings_faceid_reenroll">Daftarkan ulang wajah</button>
+                  <button type="button" class="settings-btn-secondary" id="settingsLockNowBtn" data-i18n="settings_faceid_lock">Kunci CLAY sekarang</button>
+                </div>
+                <div class="settings-field-msg" data-i18n="settings_faceid_hint" style="opacity:.75">CLAY hanya bisa dibuka dengan wajahmu. Daftar ulang wajah harus didahului scan wajah.</div>
+              </div>
+            </div>
+
+            <!-- ============ TAMPILAN ============ -->
+            <div class="settings-panel" data-panel="tampilan">
+              <button type="button" class="settings-panel-back" data-back>&#8592; <span data-i18n="settings_modal_title">Pengaturan</span></button>
+              <h3 class="settings-panel-title" data-i18n="settings_section_display">Tampilan</h3>
+
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-title" data-i18n="settings_light_theme">Tema Terang</div>
+                  <div class="settings-row-desc" data-i18n="settings_light_theme_desc">Ganti ke tampilan latar terang.</div>
+                </div>
+                <button type="button" class="settings-toggle" id="settingsThemeToggle" role="switch" aria-checked="false"></button>
+              </div>
+
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-title" data-i18n="settings_text_size">Ukuran Teks Chat</div>
+                  <div class="settings-row-desc" data-i18n="settings_text_size_desc">Atur besar-kecil tulisan di chat.</div>
+                </div>
+                <div class="settings-segmented" id="settingsTextSizeGroup">
+                  <button type="button" class="settings-segmented-option" data-size="sm" data-i18n="settings_size_small">Kecil</button>
+                  <button type="button" class="settings-segmented-option" data-size="md" data-i18n="settings_size_medium">Sedang</button>
+                  <button type="button" class="settings-segmented-option" data-size="lg" data-i18n="settings_size_large">Besar</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- ============ CHAT ============ -->
+            <div class="settings-panel" data-panel="chat">
+              <button type="button" class="settings-panel-back" data-back>&#8592; <span data-i18n="settings_modal_title">Pengaturan</span></button>
+              <h3 class="settings-panel-title" data-i18n="settings_section_chat">Chat</h3>
+
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-title" data-i18n="settings_enter_to_send">Kirim Pesan dengan Enter</div>
+                  <div class="settings-row-desc" data-i18n="settings_enter_to_send_desc">Kalau dimatikan, Enter membuat baris baru; pakai tombol Kirim untuk mengirim.</div>
+                </div>
+                <button type="button" class="settings-toggle on" id="settingsEnterToggle" role="switch" aria-checked="true"></button>
+              </div>
+            </div>
+
+            <!-- ============ DATA ============ -->
+            <div class="settings-panel" data-panel="data">
+              <button type="button" class="settings-panel-back" data-back>&#8592; <span data-i18n="settings_modal_title">Pengaturan</span></button>
+              <h3 class="settings-panel-title" data-i18n="settings_section_data">Data</h3>
+
+              <button type="button" class="settings-action-btn" id="settingsExportBtn">
+                <span data-i18n="settings_export">Unduh Riwayat Percakapan (.txt)</span>
+                <span>&#8595;</span>
+              </button>
+
+              <button type="button" class="settings-action-btn danger" id="settingsDeleteAllBtn">
+                <span data-i18n="settings_delete_all">Hapus Semua Percakapan</span>
+                <span>&#128465;</span>
+              </button>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+    <div class="app">
+
+      <header>
+        <button type="button" class="sidebar-toggle-btn" id="sidebarToggleBtn" aria-label="Toggle sidebar">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+        </button>
+        <img src="{{ url_for('static', filename='logo.png') }}" alt="CLAY AI">
+        <div class="title">
+          <span class="name">CLAY AI</span>
+          <span class="status"><span class="dot" id="statusDot"></span><span id="statusText" data-i18n="status_ready">Siap</span></span>
+        </div>
+
+        <button type="button" class="goal-btn" id="goalBtn" title="Set tujuan jangka panjang untuk percakapan ini">
+          🎯 <span id="goalBtnLabel">Tujuan</span>
+        </button>
+
+        <div class="token-usage" id="tokenUsage" data-i18n-title="token_tooltip_title" title="Token context window terpakai pada balasan terakhir">
+          <span class="tu-label" data-i18n="token_label">TOKEN</span>
+          <span class="tu-track"><span class="tu-fill" id="tuFill"></span></span>
+          <span class="tu-pct" id="tuPct">0%</span>
+        </div>
+
+      </header>
+
+      <div class="goal-modal-overlay" id="goalModalOverlay" hidden>
+        <div class="goal-modal">
+          <h3>Tujuan Percakapan Ini</h3>
+          <p class="goal-hint">
+            Kasih tahu CLAY tujuan jangka panjang yang mau dicapai di percakapan
+            ini. CLAY akan tetap mengingatnya di setiap balasan sampai kamu ubah
+            atau hapus, bukan cuma di pesan pertama.
+          </p>
+          <textarea id="goalTextarea" placeholder="Contoh: Bantu aku belajar Python dari nol sampai bisa bikin web app sederhana."></textarea>
+          <div class="goal-modal-actions">
+            <button type="button" class="danger" id="goalClearBtn">Hapus Tujuan</button>
+            <button type="button" id="goalCancelBtn">Batal</button>
+            <button type="button" class="primary" id="goalSaveBtn">Simpan</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="confirm-modal-overlay" id="confirmModalOverlay">
+        <div class="confirm-modal">
+          <div class="confirm-modal-icon" id="confirmModalIcon">&#9888;&#65039;</div>
+          <h3 id="confirmModalTitle">Konfirmasi</h3>
+          <p id="confirmModalMessage">Apakah kamu yakin?</p>
+          <div class="confirm-modal-actions">
+            <button type="button" id="confirmModalCancelBtn">Batal</button>
+            <button type="button" id="confirmModalOkBtn">OK</button>
+          </div>
+        </div>
+      </div>
+
+      <main id="chatLog">
+        <div class="empty-state" id="emptyState">
+          <img class="glyph" src="{{ url_for('static', filename='logo.png') }}" alt="">
+          <h2 data-i18n="empty_title">Mulai percakapan dengan CLAY</h2>
+          <p data-i18n="empty_desc">CLAY mengingat siapa kamu, project, dan konteks yang sudah kamu ceritakan sebelumnya.</p>
+        </div>
+      </main>
+
+      <div id="attachmentPreview" class="attachment-preview" hidden>
+        <div class="attachment-card">
+          <div class="attachment-icon" id="attachmentIcon">📄</div>
+          <div class="attachment-info">
+            <div class="attachment-filename" id="attachmentName"></div>
+            <div class="attachment-type" id="attachmentType"></div>
+          </div>
+          <button type="button" class="attachment-remove-btn" id="attachmentRemoveBtn" aria-label="Hapus lampiran">&times;</button>
+        </div>
+      </div>
+
+      <form id="chatForm" class="chat-form">
+        <input
+          type="file"
+          id="fileInput"
+          accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.txt,.md,.zip"
+          hidden
+        >
+        <button type="button" id="attachBtn" title="Lampirkan gambar atau file" aria-label="Lampirkan gambar atau file">&#128206;</button>
+        <textarea
+          id="messageInput"
+          rows="1"
+          placeholder="Tulis pesan untuk CLAY..."
+          data-i18n-placeholder="input_placeholder"
+          autofocus
+        ></textarea>
+        <button type="submit" id="sendBtn" data-i18n="send_btn">Kirim</button>
+      </form>
+
+    </div>
+
+  </div>
+
+<script>
+
+  const chatLog       = document.getElementById('chatLog');
+  const emptyState     = document.getElementById('emptyState');
+  const chatForm       = document.getElementById('chatForm');
+  const messageInput   = document.getElementById('messageInput');
+  const attachBtn      = document.getElementById('attachBtn');
+  const fileInput      = document.getElementById('fileInput');
+  const attachmentPreview   = document.getElementById('attachmentPreview');
+  const attachmentIcon      = document.getElementById('attachmentIcon');
+  const attachmentName      = document.getElementById('attachmentName');
+  const attachmentType      = document.getElementById('attachmentType');
+  const attachmentRemoveBtn = document.getElementById('attachmentRemoveBtn');
+
+  let pendingFile = null;
+  let pendingFileObjectUrl = null;
+
+  const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
+
+  const FILE_TYPE_INFO = {
+    png:  { icon: '🖼️', label: 'Gambar' },
+    jpg:  { icon: '🖼️', label: 'Gambar' },
+    jpeg: { icon: '🖼️', label: 'Gambar' },
+    webp: { icon: '🖼️', label: 'Gambar' },
+    gif:  { icon: '🖼️', label: 'Gambar' },
+    pdf:  { icon: '📄', label: 'PDF' },
+    docx: { icon: '📝', label: 'Word Document' },
+    txt:  { icon: '📃', label: 'Text' },
+    md:   { icon: '📃', label: 'Markdown' },
+    zip:  { icon: '🗜️', label: 'ZIP' },   // BARU
+  };
+
+  function getExtension(filename) {
+    return (filename.split('.').pop() || '').toLowerCase();
+  }
+
+  function getFileTypeInfo(filename) {
+    return FILE_TYPE_INFO[getExtension(filename)] || { icon: '📎', label: 'File' };
+  }
+
+  function showAttachmentPreview(file) {
+    const info = getFileTypeInfo(file.name);
+    const isImage = IMAGE_EXTENSIONS.includes(getExtension(file.name));
+
+    if (pendingFileObjectUrl) {
+      URL.revokeObjectURL(pendingFileObjectUrl);
+      pendingFileObjectUrl = null;
+    }
+
+    if (isImage) {
+      pendingFileObjectUrl = URL.createObjectURL(file);
+      attachmentIcon.innerHTML = `<img src="${pendingFileObjectUrl}" alt="${file.name}">`;
+    } else {
+      attachmentIcon.textContent = info.icon;
+    }
+
+    attachmentType.textContent = info.label;
+    attachmentName.textContent = file.name;
+    attachmentName.title = file.name;
+    attachmentPreview.hidden = false;
+  }
+
+  function clearAttachmentPreview() {
+    if (pendingFileObjectUrl) {
+      URL.revokeObjectURL(pendingFileObjectUrl);
+      pendingFileObjectUrl = null;
+    }
+    attachmentIcon.innerHTML = '';
+    pendingFile = null;
+    fileInput.value = '';
+    attachmentPreview.hidden = true;
+  }
+
+  attachBtn.addEventListener('click', () => fileInput.click());
+
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+
+    const MAX_SIZE = 20 * 1024 * 1024; // 20 MB, samakan dengan batas backend
+    if (file.size > MAX_SIZE) {
+      alert('File terlalu besar (maks 20 MB).');
+      fileInput.value = '';
+      return;
+    }
+
+    pendingFile = file;
+    showAttachmentPreview(file);
+  });
+
+  attachmentRemoveBtn.addEventListener('click', clearAttachmentPreview);
+  const sendBtn         = document.getElementById('sendBtn');
+  const statusDot       = document.getElementById('statusDot');
+  const statusText      = document.getElementById('statusText');
+  const newChatBtn      = document.getElementById('newChatBtn');
+  const convList        = document.getElementById('convList');
+  const tokenUsage       = document.getElementById('tokenUsage');
+  const tuFill           = document.getElementById('tuFill');
+  const tuPct            = document.getElementById('tuPct');
+
+  let currentConversationId = null;
+  let conversationsCache = [];
+  let lastUsageData = null;
+  let currentStatusKey = 'status_ready';
+
+  // ============================================
+  // I18N — kamus terjemahan & fungsi bantu
+  // ============================================
+
+  const I18N = {
+    'en-US': {
+      new_chat: '+ New Chat',
+      loading_history: 'Loading chat history...',
+      role_admin: 'Admin',
+      role_user: 'User',
+      role_owner: 'Owner',
+      menu_lock: 'Lock CLAY',
+      menu_faceid_locked: 'Locked with Face ID',
+      settings_faceid: 'Face ID',
+      settings_faceid_reenroll: 'Re-register my face',
+      settings_faceid_lock: 'Lock CLAY now',
+      settings_faceid_hint: 'CLAY opens only with your face. Re-registering your face needs a face scan first.',
+      menu_settings: 'Settings',
+      menu_language: 'Language',
+      menu_about: 'About CLAY AI',
+      menu_logout: 'Log out',
+      lang_modal_title: 'Choose your language',
+      status_ready: 'Ready',
+      status_error: 'Having issues',
+      status_disconnected: 'Disconnected',
+      token_label: 'TOKEN',
+      token_tooltip_title: 'Context window tokens used in the last reply',
+      token_tooltip_used: 'Tokens used',
+      token_tooltip_prompt: 'Prompt',
+      token_tooltip_completion: 'Completion',
+      empty_title: 'Start a conversation with CLAY',
+      empty_desc: "CLAY remembers who you are, your projects, and the context you've shared before.",
+      input_placeholder: 'Message CLAY...',
+      send_btn: 'Send',
+      loading_messages: 'Loading messages...',
+      load_conv_failed: 'Failed to load this conversation.',
+      confirm_delete_conv: 'Delete this conversation?',
+      generic_error: 'Something went wrong.',
+      connection_error: 'Could not connect to the CLAY server. Make sure "python src/web.py" is still running in the terminal.',
+      copy_default: 'Copy',
+      copy_success: 'Copied!',
+      copy_fail: 'Copy failed',
+      code_default_label: 'code',
+      pinned_marker_title: 'Pinned',
+      pinned_section_label: '📌 Pinned',
+      conv_options_title: 'Conversation options',
+      unpin_action: '📌 Unpin',
+      pin_action: '📌 Pin',
+      rename_action: '✏️ Rename',
+      delete_action: '🗑️ Delete',
+      no_conversations: 'No conversations yet.',
+      section_chats: 'Chats & Tasks',
+      new_conversation_default: 'New Conversation',
+      load_history_failed: 'Failed to load history.',
+      about_modal_title: 'About CLAY AI',
+      about_version_label: 'Version 1.0',
+      about_tagline: 'CLAY is your personal AI assistant, built to remember the context of your conversations — your projects, preferences, and everything you\'ve already shared — so every new chat picks up right where you left off.',
+      about_creator_label: 'Created by',
+      about_section_features: 'Key Features',
+      about_feature_memory_title: 'Long-term Memory',
+      about_feature_memory_desc: 'CLAY remembers your projects, preferences, and past conversations across sessions, so you never have to repeat yourself.',
+      about_feature_chat_title: 'Chat Mode',
+      about_feature_chat_desc: 'Talk to CLAY through a fast, focused text-based chat interface built for everyday conversations and tasks.',
+      about_feature_lang_title: 'Multi-language Support',
+      about_feature_lang_desc: 'CLAY currently supports 11 languages, so you can chat comfortably in whichever language you\'re most at home in.',
+      about_feature_history_title: 'Saved Chat History',
+      about_feature_history_desc: 'Every conversation is saved automatically and can be reopened, renamed, pinned, or deleted anytime from the sidebar.',
+      about_feature_files_title: 'Image & File Understanding',
+      about_feature_files_desc: 'Attach a photo or a document (PDF, Word, TXT) to your message and CLAY will read or look at it before replying, powered by a dedicated vision model for images.',
+      about_section_tech: 'Technical Info',
+      about_tech_engine_label: 'AI Engine',
+      about_tech_engine_desc: 'Powered by Groq for fast inference, running on the openai/gpt-oss-120b model under the hood, plus a dedicated vision model for reading images.',
+      about_tech_feedback_label: 'Feedback & Bug Reports',
+      about_tech_feedback_desc: 'Found a bug or have an idea to improve CLAY? Reach out through the admin account shown in this menu.',
+      about_section_privacy: 'Privacy & Trust',
+      about_privacy_text: 'Your conversations and memories are stored securely and are only used to make CLAY more helpful to you. They are never shared with third parties.',
+      about_disclaimer_text: 'CLAY can make mistakes. Please double-check important information before relying on it.',
+      about_footer_note: 'CLAY AI — built with care by NnaellL.',
+      settings_modal_title: 'Settings',
+      settings_section_profile: 'Profile',
+      settings_change_photo: 'Change Photo',
+      settings_photo_hint: 'PNG/JPG, max 5MB',
+      settings_display_name: 'Display Name',
+      settings_email: 'Email',
+      settings_password: 'Change Password',
+      settings_current_password: 'Current password',
+      settings_new_password: 'New password (min. 8 characters)',
+      settings_save: 'Save',
+      settings_section_display: 'Display',
+      settings_light_theme: 'Light Theme',
+      settings_light_theme_desc: 'Switch to a light background look.',
+      settings_text_size: 'Chat Text Size',
+      settings_text_size_desc: 'Adjust how large chat text appears.',
+      settings_size_small: 'Small',
+      settings_size_medium: 'Medium',
+      settings_size_large: 'Large',
+      settings_section_chat: 'Chat',
+      settings_enter_to_send: 'Send Message with Enter',
+      settings_enter_to_send_desc: 'When off, Enter makes a new line; use the Send button to send.',
+      settings_section_data: 'Data',
+      settings_export: 'Download Chat History (.txt)',
+      settings_delete_all: 'Delete All Conversations',
+      settings_delete_all_confirm: 'Delete ALL your conversations? This cannot be undone.',
+      settings_saved: 'Saved.',
+      settings_export_empty: 'No conversations to export yet.',
+    },
+    'fr-FR': {
+      new_chat: '+ Nouvelle discussion',
+      loading_history: 'Chargement de l\'historique...',
+      role_admin: 'Administrateur',
+      role_user: 'Utilisateur',
+      menu_settings: 'Paramètres',
+      menu_language: 'Langue',
+      menu_about: 'À propos de CLAY AI',
+      menu_logout: 'Déconnexion',
+      lang_modal_title: 'Choisissez votre langue',
+      status_ready: 'Prêt',
+      status_error: 'Problème détecté',
+      status_disconnected: 'Déconnecté',
+      token_label: 'JETONS',
+      token_tooltip_title: 'Jetons de la fenêtre de contexte utilisés dans la dernière réponse',
+      token_tooltip_used: 'Jetons utilisés',
+      token_tooltip_prompt: 'Requête',
+      token_tooltip_completion: 'Réponse',
+      empty_title: 'Démarrez une conversation avec CLAY',
+      empty_desc: 'CLAY se souvient de qui vous êtes, de vos projets et du contexte déjà partagé.',
+      input_placeholder: 'Écrivez un message à CLAY...',
+      send_btn: 'Envoyer',
+      loading_messages: 'Chargement des messages...',
+      load_conv_failed: 'Impossible de charger cette conversation.',
+      confirm_delete_conv: 'Supprimer cette conversation ?',
+      generic_error: 'Une erreur est survenue.',
+      connection_error: 'Impossible de se connecter au serveur CLAY. Vérifiez que "python src/web.py" est toujours actif dans le terminal.',
+      copy_default: 'Copier',
+      copy_success: 'Copié !',
+      copy_fail: 'Échec de la copie',
+      code_default_label: 'code',
+      pinned_marker_title: 'Épinglé',
+      pinned_section_label: '📌 Épinglées',
+      conv_options_title: 'Options de la conversation',
+      unpin_action: '📌 Détacher',
+      pin_action: '📌 Épingler',
+      rename_action: '✏️ Renommer',
+      delete_action: '🗑️ Supprimer',
+      no_conversations: 'Aucune conversation pour le moment.',
+      section_chats: 'Discussions & Tâches',
+      new_conversation_default: 'Nouvelle conversation',
+      load_history_failed: 'Échec du chargement de l\'historique.',
+      about_modal_title: 'À propos de CLAY AI',
+      about_version_label: 'Version 1.0',
+      about_tagline: 'CLAY est votre assistant IA personnel, conçu pour se souvenir du contexte de vos conversations — vos projets, vos préférences et tout ce que vous avez déjà partagé — afin que chaque nouvelle discussion reprenne exactement là où vous l\'aviez laissée.',
+      about_creator_label: 'Créé par',
+      about_section_features: 'Fonctionnalités clés',
+      about_feature_memory_title: 'Mémoire à long terme',
+      about_feature_memory_desc: 'CLAY se souvient de vos projets, préférences et conversations passées d\'une session à l\'autre, pour que vous n\'ayez jamais à vous répéter.',
+      about_feature_chat_title: 'Mode Chat',
+      about_feature_chat_desc: 'Discutez avec CLAY via une interface de chat textuelle rapide et ciblée, conçue pour les conversations et tâches du quotidien.',
+      about_feature_lang_title: 'Support multilingue',
+      about_feature_lang_desc: 'CLAY prend actuellement en charge 11 langues, pour discuter confortablement dans celle que vous maîtrisez le mieux.',
+      about_feature_history_title: 'Historique sauvegardé',
+      about_feature_history_desc: 'Chaque conversation est enregistrée automatiquement et peut être rouverte, renommée, épinglée ou supprimée à tout moment depuis la barre latérale.',
+      about_feature_files_title: 'Compréhension d\'images et de fichiers',
+      about_feature_files_desc: 'Joignez une photo ou un document (PDF, Word, TXT) à votre message et CLAY le lira ou le regardera avant de répondre, grâce à un modèle de vision dédié aux images.',
+      about_section_tech: 'Informations techniques',
+      about_tech_engine_label: 'Moteur IA',
+      about_tech_engine_desc: 'Propulsé par Groq pour une inférence rapide, fonctionnant sur le modèle openai/gpt-oss-120b en coulisses, avec un modèle de vision dédié pour la lecture d\'images.',
+      about_tech_feedback_label: 'Retours et signalement de bugs',
+      about_tech_feedback_desc: 'Vous avez trouvé un bug ou une idée pour améliorer CLAY ? Contactez le compte administrateur affiché dans ce menu.',
+      about_section_privacy: 'Confidentialité et confiance',
+      about_privacy_text: 'Vos conversations et vos souvenirs sont stockés de manière sécurisée et servent uniquement à rendre CLAY plus utile pour vous. Ils ne sont jamais partagés avec des tiers.',
+      about_disclaimer_text: 'CLAY peut se tromper. Vérifiez toujours les informations importantes avant de vous y fier.',
+      about_footer_note: 'CLAY AI — conçu avec soin par NnaellL.',
+      settings_modal_title: 'Paramètres',
+      settings_section_profile: 'Profil',
+      settings_change_photo: 'Changer la photo',
+      settings_photo_hint: 'PNG/JPG, 5 Mo max',
+      settings_display_name: 'Nom affiché',
+      settings_email: 'E-mail',
+      settings_password: 'Changer le mot de passe',
+      settings_current_password: 'Mot de passe actuel',
+      settings_new_password: 'Nouveau mot de passe (min. 8 caractères)',
+      settings_save: 'Enregistrer',
+      settings_section_display: 'Affichage',
+      settings_light_theme: 'Thème clair',
+      settings_light_theme_desc: 'Basculer vers un fond clair.',
+      settings_text_size: 'Taille du texte du chat',
+      settings_text_size_desc: 'Ajustez la taille du texte dans le chat.',
+      settings_size_small: 'Petit',
+      settings_size_medium: 'Moyen',
+      settings_size_large: 'Grand',
+      settings_section_chat: 'Chat',
+      settings_enter_to_send: 'Envoyer avec la touche Entrée',
+      settings_enter_to_send_desc: 'Si désactivé, Entrée crée une nouvelle ligne ; utilisez le bouton Envoyer.',
+      settings_section_data: 'Données',
+      settings_export: 'Télécharger l\'historique (.txt)',
+      settings_delete_all: 'Supprimer toutes les conversations',
+      settings_delete_all_confirm: 'Supprimer TOUTES vos conversations ? Action irréversible.',
+      settings_saved: 'Enregistré.',
+      settings_export_empty: 'Aucune conversation à exporter pour l\'instant.',
+    },
+    'de-DE': {
+      new_chat: '+ Neuer Chat',
+      loading_history: 'Chatverlauf wird geladen...',
+      role_admin: 'Administrator',
+      role_user: 'Benutzer',
+      menu_settings: 'Einstellungen',
+      menu_language: 'Sprache',
+      menu_about: 'Über CLAY AI',
+      menu_logout: 'Abmelden',
+      lang_modal_title: 'Wähle deine Sprache',
+      status_ready: 'Bereit',
+      status_error: 'Problem erkannt',
+      status_disconnected: 'Getrennt',
+      token_label: 'TOKEN',
+      token_tooltip_title: 'Genutzte Kontextfenster-Token in der letzten Antwort',
+      token_tooltip_used: 'Verwendete Token',
+      token_tooltip_prompt: 'Prompt',
+      token_tooltip_completion: 'Antwort',
+      empty_title: 'Starte eine Unterhaltung mit CLAY',
+      empty_desc: 'CLAY merkt sich, wer du bist, deine Projekte und den bisher geteilten Kontext.',
+      input_placeholder: 'Schreibe eine Nachricht an CLAY...',
+      send_btn: 'Senden',
+      loading_messages: 'Nachrichten werden geladen...',
+      load_conv_failed: 'Diese Unterhaltung konnte nicht geladen werden.',
+      confirm_delete_conv: 'Diese Unterhaltung löschen?',
+      generic_error: 'Es ist ein Fehler aufgetreten.',
+      connection_error: 'Verbindung zum CLAY-Server nicht möglich. Stelle sicher, dass "python src/web.py" im Terminal noch läuft.',
+      copy_default: 'Kopieren',
+      copy_success: 'Kopiert!',
+      copy_fail: 'Kopieren fehlgeschlagen',
+      code_default_label: 'code',
+      pinned_marker_title: 'Angeheftet',
+      pinned_section_label: '📌 Angeheftet',
+      conv_options_title: 'Unterhaltungsoptionen',
+      unpin_action: '📌 Lösen',
+      pin_action: '📌 Anheften',
+      rename_action: '✏️ Umbenennen',
+      delete_action: '🗑️ Löschen',
+      no_conversations: 'Noch keine Unterhaltungen.',
+      section_chats: 'Chats & Aufgaben',
+      new_conversation_default: 'Neue Unterhaltung',
+      load_history_failed: 'Verlauf konnte nicht geladen werden.',
+      about_modal_title: 'Über CLAY AI',
+      about_version_label: 'Version 1.0',
+      about_tagline: 'CLAY ist dein persönlicher KI-Assistent, der sich den Kontext deiner Gespräche merkt — deine Projekte, Vorlieben und alles, was du bereits geteilt hast —, damit jeder neue Chat genau dort weitergeht, wo du aufgehört hast.',
+      about_creator_label: 'Erstellt von',
+      about_section_features: 'Hauptfunktionen',
+      about_feature_memory_title: 'Langzeitgedächtnis',
+      about_feature_memory_desc: 'CLAY merkt sich deine Projekte, Vorlieben und früheren Gespräche sitzungsübergreifend, damit du dich nie wiederholen musst.',
+      about_feature_chat_title: 'Chat-Modus',
+      about_feature_chat_desc: 'Unterhalte dich mit CLAY über eine schnelle, textbasierte Chat-Oberfläche für alltägliche Gespräche und Aufgaben.',
+      about_feature_lang_title: 'Mehrsprachige Unterstützung',
+      about_feature_lang_desc: 'CLAY unterstützt derzeit 11 Sprachen, sodass du bequem in der Sprache chatten kannst, die dir am vertrautesten ist.',
+      about_feature_history_title: 'Gespeicherter Chatverlauf',
+      about_feature_history_desc: 'Jedes Gespräch wird automatisch gespeichert und kann jederzeit über die Seitenleiste wieder geöffnet, umbenannt, angeheftet oder gelöscht werden.',
+      about_feature_files_title: 'Bild- und Dateiverständnis',
+      about_feature_files_desc: 'Hänge ein Foto oder ein Dokument (PDF, Word, TXT) an deine Nachricht an, und CLAY liest oder betrachtet es vor der Antwort, dank eines eigenen Vision-Modells für Bilder.',
+      about_section_tech: 'Technische Informationen',
+      about_tech_engine_label: 'KI-Engine',
+      about_tech_engine_desc: 'Angetrieben von Groq für schnelle Inferenz, basierend auf dem Modell openai/gpt-oss-120b im Hintergrund, plus einem eigenen Vision-Modell zum Lesen von Bildern.',
+      about_tech_feedback_label: 'Feedback & Fehlermeldungen',
+      about_tech_feedback_desc: 'Einen Fehler gefunden oder eine Idee zur Verbesserung von CLAY? Wende dich an das in diesem Menü angezeigte Admin-Konto.',
+      about_section_privacy: 'Datenschutz & Vertrauen',
+      about_privacy_text: 'Deine Gespräche und Erinnerungen werden sicher gespeichert und ausschließlich verwendet, um CLAY für dich hilfreicher zu machen. Sie werden niemals an Dritte weitergegeben.',
+      about_disclaimer_text: 'CLAY kann Fehler machen. Bitte überprüfe wichtige Informationen, bevor du dich darauf verlässt.',
+      about_footer_note: 'CLAY AI — mit Sorgfalt entwickelt von NnaellL.',
+      settings_modal_title: 'Einstellungen',
+      settings_section_profile: 'Profil',
+      settings_change_photo: 'Foto ändern',
+      settings_photo_hint: 'PNG/JPG, max. 5 MB',
+      settings_display_name: 'Anzeigename',
+      settings_email: 'E-Mail',
+      settings_password: 'Passwort ändern',
+      settings_current_password: 'Aktuelles Passwort',
+      settings_new_password: 'Neues Passwort (min. 8 Zeichen)',
+      settings_save: 'Speichern',
+      settings_section_display: 'Anzeige',
+      settings_light_theme: 'Helles Design',
+      settings_light_theme_desc: 'Zu einem hellen Hintergrund wechseln.',
+      settings_text_size: 'Textgröße im Chat',
+      settings_text_size_desc: 'Passe die Textgröße im Chat an.',
+      settings_size_small: 'Klein',
+      settings_size_medium: 'Mittel',
+      settings_size_large: 'Groß',
+      settings_section_chat: 'Chat',
+      settings_enter_to_send: 'Mit Enter senden',
+      settings_enter_to_send_desc: 'Wenn deaktiviert, erzeugt Enter eine neue Zeile; zum Senden den Senden-Button nutzen.',
+      settings_section_data: 'Daten',
+      settings_export: 'Chatverlauf herunterladen (.txt)',
+      settings_delete_all: 'Alle Unterhaltungen löschen',
+      settings_delete_all_confirm: 'ALLE deine Unterhaltungen löschen? Dies kann nicht rückgängig gemacht werden.',
+      settings_saved: 'Gespeichert.',
+      settings_export_empty: 'Noch keine Unterhaltungen zum Exportieren.',
+    },
+    'hi-IN': {
+      new_chat: '+ नई चैट',
+      loading_history: 'चैट इतिहास लोड हो रहा है...',
+      role_admin: 'व्यवस्थापक',
+      role_user: 'उपयोगकर्ता',
+      menu_settings: 'सेटिंग्स',
+      menu_language: 'भाषा',
+      menu_about: 'CLAY AI के बारे में',
+      menu_logout: 'लॉग आउट',
+      lang_modal_title: 'अपनी भाषा चुनें',
+      status_ready: 'तैयार',
+      status_error: 'समस्या आ रही है',
+      status_disconnected: 'डिस्कनेक्ट',
+      token_label: 'टोकन',
+      token_tooltip_title: 'पिछले जवाब में इस्तेमाल हुए कॉन्टेक्स्ट विंडो टोकन',
+      token_tooltip_used: 'इस्तेमाल किए गए टोकन',
+      token_tooltip_prompt: 'प्रॉम्प्ट',
+      token_tooltip_completion: 'कम्प्लीशन',
+      empty_title: 'CLAY के साथ बातचीत शुरू करें',
+      empty_desc: 'CLAY को याद रहता है कि आप कौन हैं, आपके प्रोजेक्ट, और अब तक साझा किया गया संदर्भ।',
+      input_placeholder: 'CLAY को संदेश लिखें...',
+      send_btn: 'भेजें',
+      loading_messages: 'संदेश लोड हो रहे हैं...',
+      load_conv_failed: 'यह बातचीत लोड नहीं हो सकी।',
+      confirm_delete_conv: 'इस बातचीत को हटाएं?',
+      generic_error: 'कुछ गड़बड़ हो गई।',
+      connection_error: 'CLAY सर्वर से कनेक्ट नहीं हो सका। सुनिश्चित करें कि टर्मिनल में "python src/web.py" अभी भी चल रहा है।',
+      copy_default: 'कॉपी करें',
+      copy_success: 'कॉपी हो गया!',
+      copy_fail: 'कॉपी विफल',
+      code_default_label: 'कोड',
+      pinned_marker_title: 'पिन किया गया',
+      pinned_section_label: '📌 पिन की गई',
+      conv_options_title: 'बातचीत विकल्प',
+      unpin_action: '📌 अनपिन करें',
+      pin_action: '📌 पिन करें',
+      rename_action: '✏️ नाम बदलें',
+      delete_action: '🗑️ हटाएं',
+      no_conversations: 'अभी तक कोई बातचीत नहीं।',
+      section_chats: 'चैट और टास्क',
+      new_conversation_default: 'नई बातचीत',
+      load_history_failed: 'इतिहास लोड नहीं हो सका।',
+      about_modal_title: 'CLAY AI के बारे में',
+      about_version_label: 'वर्शन 1.0',
+      about_tagline: 'CLAY आपका पर्सनल AI असिस्टेंट है, जो आपकी बातचीत का संदर्भ याद रखने के लिए बनाया गया है — आपके प्रोजेक्ट्स, पसंद, और वह सब कुछ जो आप पहले ही बता चुके हैं — ताकि हर नई चैट वहीं से शुरू हो जहाँ आपने छोड़ा था।',
+      about_creator_label: 'निर्माता',
+      about_section_features: 'मुख्य फीचर्स',
+      about_feature_memory_title: 'लॉन्ग-टर्म मेमोरी',
+      about_feature_memory_desc: 'CLAY सेशन्स के बीच आपके प्रोजेक्ट्स, पसंद और पुरानी बातचीत को याद रखता है, ताकि आपको कभी भी वही बात दोबारा न बतानी पड़े।',
+      about_feature_chat_title: 'चैट मोड',
+      about_feature_chat_desc: 'रोज़मर्रा की बातचीत और कामों के लिए बनाए गए तेज़ और सीधे टेक्स्ट-आधारित चैट इंटरफ़ेस से CLAY से बात करें।',
+      about_feature_lang_title: 'मल्टी-लैंग्वेज सपोर्ट',
+      about_feature_lang_desc: 'CLAY फिलहाल 11 भाषाओं को सपोर्ट करता है, ताकि आप उस भाषा में आराम से चैट कर सकें जिसमें आप सबसे सहज हैं।',
+      about_feature_history_title: 'सेव की गई चैट हिस्ट्री',
+      about_feature_history_desc: 'हर बातचीत अपने आप सेव हो जाती है और साइडबार से कभी भी दोबारा खोली, नाम बदली, पिन की या डिलीट की जा सकती है।',
+      about_feature_files_title: 'छवि और फ़ाइल समझ',
+      about_feature_files_desc: 'अपने संदेश के साथ एक फ़ोटो या दस्तावेज़ (PDF, Word, TXT) संलग्न करें, जवाब देने से पहले CLAY उसे पढ़ेगा या देखेगा, छवियों के लिए एक समर्पित विज़न मॉडल की मदद से।',
+      about_section_tech: 'तकनीकी जानकारी',
+      about_tech_engine_label: 'AI इंजन',
+      about_tech_engine_desc: 'तेज़ इनफेरेंस के लिए Groq द्वारा संचालित, पर्दे के पीछे openai/gpt-oss-120b मॉडल पर चलता है, साथ ही छवियां पढ़ने के लिए एक समर्पित विज़न मॉडल भी मौजूद है।',
+      about_tech_feedback_label: 'फीडबैक और बग रिपोर्ट',
+      about_tech_feedback_desc: 'कोई बग मिला या CLAY को बेहतर बनाने का कोई आइडिया है? इस मेनू में दिखाए गए एडमिन अकाउंट से संपर्क करें।',
+      about_section_privacy: 'प्राइवेसी और भरोसा',
+      about_privacy_text: 'आपकी बातचीत और मेमोरी सुरक्षित रूप से स्टोर की जाती है और केवल CLAY को आपके लिए ज़्यादा मददगार बनाने के लिए इस्तेमाल होती है। इसे कभी भी किसी तीसरे पक्ष के साथ साझा नहीं किया जाता।',
+      about_disclaimer_text: 'CLAY गलतियाँ कर सकता है। किसी भी ज़रूरी जानकारी पर भरोसा करने से पहले उसे दोबारा जांच लें।',
+      about_footer_note: 'CLAY AI — NnaellL द्वारा पूरी सावधानी से बनाया गया।',
+      settings_modal_title: 'सेटिंग्स',
+      settings_section_profile: 'प्रोफ़ाइल',
+      settings_change_photo: 'फ़ोटो बदलें',
+      settings_photo_hint: 'PNG/JPG, अधिकतम 5MB',
+      settings_display_name: 'प्रदर्शित नाम',
+      settings_email: 'ईमेल',
+      settings_password: 'पासवर्ड बदलें',
+      settings_current_password: 'वर्तमान पासवर्ड',
+      settings_new_password: 'नया पासवर्ड (कम से कम 8 अक्षर)',
+      settings_save: 'सेव करें',
+      settings_section_display: 'डिस्प्ले',
+      settings_light_theme: 'लाइट थीम',
+      settings_light_theme_desc: 'हल्के बैकग्राउंड लुक पर स्विच करें।',
+      settings_text_size: 'चैट टेक्स्ट आकार',
+      settings_text_size_desc: 'चैट में टेक्स्ट का आकार समायोजित करें।',
+      settings_size_small: 'छोटा',
+      settings_size_medium: 'मध्यम',
+      settings_size_large: 'बड़ा',
+      settings_section_chat: 'चैट',
+      settings_enter_to_send: 'Enter से मैसेज भेजें',
+      settings_enter_to_send_desc: 'बंद होने पर, Enter नई लाइन बनाएगा; भेजने के लिए भेजें बटन इस्तेमाल करें।',
+      settings_section_data: 'डेटा',
+      settings_export: 'चैट हिस्ट्री डाउनलोड करें (.txt)',
+      settings_delete_all: 'सभी बातचीत हटाएं',
+      settings_delete_all_confirm: 'अपनी सभी बातचीत हटाएं? यह वापस नहीं लिया जा सकता।',
+      settings_saved: 'सेव हो गया।',
+      settings_export_empty: 'अभी एक्सपोर्ट करने के लिए कोई बातचीत नहीं है।',
+    },
+    'id-ID': {
+      new_chat: '+ Chat Baru',
+      loading_history: 'Memuat riwayat chat...',
+      role_admin: 'Admin',
+      role_user: 'User',
+      role_owner: 'Pemilik',
+      menu_lock: 'Kunci CLAY',
+      menu_faceid_locked: 'Terkunci dengan Face ID',
+      settings_faceid: 'Face ID',
+      settings_faceid_reenroll: 'Daftarkan ulang wajah',
+      settings_faceid_lock: 'Kunci CLAY sekarang',
+      settings_faceid_hint: 'CLAY hanya bisa dibuka dengan wajahmu. Daftar ulang wajah harus didahului scan wajah.',
+      menu_settings: 'Pengaturan',
+      menu_language: 'Bahasa',
+      menu_about: 'Tentang CLAY AI',
+      menu_logout: 'Keluar',
+      lang_modal_title: 'Pilih bahasamu',
+      status_ready: 'Siap',
+      status_error: 'Bermasalah',
+      status_disconnected: 'Terputus',
+      token_label: 'TOKEN',
+      token_tooltip_title: 'Token context window terpakai pada balasan terakhir',
+      token_tooltip_used: 'Token terpakai',
+      token_tooltip_prompt: 'Prompt',
+      token_tooltip_completion: 'Completion',
+      empty_title: 'Mulai percakapan dengan CLAY',
+      empty_desc: 'CLAY mengingat siapa kamu, project, dan konteks yang sudah kamu ceritakan sebelumnya.',
+      input_placeholder: 'Tulis pesan untuk CLAY...',
+      send_btn: 'Kirim',
+      loading_messages: 'Memuat pesan...',
+      load_conv_failed: 'Gagal memuat percakapan ini.',
+      confirm_delete_conv: 'Hapus percakapan ini?',
+      generic_error: 'Terjadi kesalahan.',
+      connection_error: 'Tidak bisa terhubung ke server CLAY. Pastikan "python src/web.py" masih berjalan di terminal.',
+      copy_default: 'Salin',
+      copy_success: 'Tersalin!',
+      copy_fail: 'Gagal salin',
+      code_default_label: 'kode',
+      pinned_marker_title: 'Disematkan',
+      pinned_section_label: ' Disematkan',
+      conv_options_title: 'Opsi percakapan',
+      unpin_action: '📌 Lepas Sematan',
+      pin_action: '📌 Sematkan',
+      rename_action: '✏️ Rename',
+      delete_action: '🗑️ Hapus',
+      no_conversations: 'Belum ada percakapan.',
+      section_chats: 'Obrolan & Tugas',
+      new_conversation_default: 'Percakapan Baru',
+      load_history_failed: 'Gagal memuat riwayat.',
+      about_modal_title: 'Tentang CLAY AI',
+      about_version_label: 'Versi 1.0',
+      about_tagline: 'CLAY adalah asisten AI personal yang dirancang untuk mengingat konteks percakapanmu — project, preferensi, dan detail yang sudah pernah kamu ceritakan — supaya setiap obrolan baru bisa langsung nyambung tanpa perlu mengulang dari awal.',
+      about_creator_label: 'Dibuat oleh',
+      about_section_features: 'Fitur Unggulan',
+      about_feature_memory_title: 'Memory Jangka Panjang',
+      about_feature_memory_desc: 'CLAY mengingat project, preferensi, dan percakapan kamu sebelumnya lintas sesi, jadi kamu tidak perlu menjelaskan hal yang sama berulang kali.',
+      about_feature_chat_title: 'Mode Chat',
+      about_feature_chat_desc: 'Ngobrol dengan CLAY lewat antarmuka chat berbasis teks yang cepat dan fokus, dirancang untuk percakapan dan tugas sehari-hari.',
+      about_feature_lang_title: 'Dukungan Multi-bahasa',
+      about_feature_lang_desc: 'CLAY saat ini mendukung 11 bahasa, jadi kamu bisa mengobrol dengan nyaman memakai bahasa yang paling kamu kuasai.',
+      about_feature_history_title: 'Riwayat Percakapan Tersimpan',
+      about_feature_history_desc: 'Setiap percakapan otomatis tersimpan dan bisa dibuka lagi, diganti namanya, disematkan, atau dihapus kapan saja lewat sidebar.',
+      about_feature_files_title: 'Membaca Gambar & File',
+      about_feature_files_desc: 'Lampirkan foto atau dokumen (PDF, Word, TXT) ke pesanmu, dan CLAY akan membaca atau melihatnya dulu sebelum membalas, ditenagai model vision terpisah khusus untuk gambar.',
+      about_section_tech: 'Info Teknis',
+      about_tech_engine_label: 'AI Engine',
+      about_tech_engine_desc: 'Ditenagai oleh Groq untuk inference yang cepat, berjalan di atas model openai/gpt-oss-120b di balik layar, plus model vision khusus untuk membaca gambar.',
+      about_tech_feedback_label: 'Masukan & Laporan Bug',
+      about_tech_feedback_desc: 'Menemukan bug atau punya ide untuk CLAY? Sampaikan langsung ke akun admin yang tertera di menu ini.',
+      about_section_privacy: 'Privasi & Kepercayaan',
+      about_privacy_text: 'Percakapan dan memory kamu disimpan secara aman dan hanya dipakai supaya CLAY bisa lebih membantu kamu. Data ini tidak dibagikan ke pihak ketiga.',
+      about_disclaimer_text: 'CLAY bisa saja salah. Pastikan untuk memeriksa kembali informasi penting sebelum benar-benar mengandalkannya.',
+      about_footer_note: 'CLAY AI — dibuat dengan penuh perhatian oleh NnaellL.',
+      settings_modal_title: 'Pengaturan',
+      settings_section_profile: 'Profil',
+      settings_change_photo: 'Ganti Foto',
+      settings_photo_hint: 'PNG/JPG, maks 5MB',
+      settings_display_name: 'Nama Tampilan',
+      settings_email: 'Email',
+      settings_password: 'Ubah Password',
+      settings_current_password: 'Password saat ini',
+      settings_new_password: 'Password baru (min. 8 karakter)',
+      settings_save: 'Simpan',
+      settings_section_display: 'Tampilan',
+      settings_light_theme: 'Tema Terang',
+      settings_light_theme_desc: 'Ganti ke tampilan latar terang.',
+      settings_text_size: 'Ukuran Teks Chat',
+      settings_text_size_desc: 'Atur besar-kecil tulisan di chat.',
+      settings_size_small: 'Kecil',
+      settings_size_medium: 'Sedang',
+      settings_size_large: 'Besar',
+      settings_section_chat: 'Chat',
+      settings_enter_to_send: 'Kirim Pesan dengan Enter',
+      settings_enter_to_send_desc: 'Kalau dimatikan, Enter membuat baris baru; pakai tombol Kirim untuk mengirim.',
+      settings_section_data: 'Data',
+      settings_export: 'Unduh Riwayat Percakapan (.txt)',
+      settings_delete_all: 'Hapus Semua Percakapan',
+      settings_delete_all_confirm: 'Hapus SEMUA percakapanmu? Tindakan ini tidak bisa dibatalkan.',
+      settings_saved: 'Tersimpan.',
+      settings_export_empty: 'Belum ada percakapan untuk diekspor.',
+    },
+    'it-IT': {
+      new_chat: '+ Nuova chat',
+      loading_history: 'Caricamento cronologia chat...',
+      role_admin: 'Amministratore',
+      role_user: 'Utente',
+      menu_settings: 'Impostazioni',
+      menu_language: 'Lingua',
+      menu_about: 'Informazioni su CLAY AI',
+      menu_logout: 'Disconnetti',
+      lang_modal_title: 'Scegli la tua lingua',
+      status_ready: 'Pronto',
+      status_error: 'Problema rilevato',
+      status_disconnected: 'Disconnesso',
+      token_label: 'TOKEN',
+      token_tooltip_title: 'Token della finestra di contesto usati nell\'ultima risposta',
+      token_tooltip_used: 'Token usati',
+      token_tooltip_prompt: 'Prompt',
+      token_tooltip_completion: 'Completamento',
+      empty_title: 'Inizia una conversazione con CLAY',
+      empty_desc: 'CLAY ricorda chi sei, i tuoi progetti e il contesto già condiviso.',
+      input_placeholder: 'Scrivi un messaggio a CLAY...',
+      send_btn: 'Invia',
+      loading_messages: 'Caricamento messaggi...',
+      load_conv_failed: 'Impossibile caricare questa conversazione.',
+      confirm_delete_conv: 'Eliminare questa conversazione?',
+      generic_error: 'Si è verificato un errore.',
+      connection_error: 'Impossibile connettersi al server CLAY. Assicurati che "python src/web.py" sia ancora in esecuzione nel terminale.',
+      copy_default: 'Copia',
+      copy_success: 'Copiato!',
+      copy_fail: 'Copia non riuscita',
+      code_default_label: 'codice',
+      pinned_marker_title: 'Appuntato',
+      pinned_section_label: '📌 Appuntate',
+      conv_options_title: 'Opzioni conversazione',
+      unpin_action: '📌 Rimuovi appunto',
+      pin_action: '📌 Appunta',
+      rename_action: '✏️ Rinomina',
+      delete_action: '🗑️ Elimina',
+      no_conversations: 'Nessuna conversazione ancora.',
+      section_chats: 'Chat e attività',
+      new_conversation_default: 'Nuova conversazione',
+      load_history_failed: 'Impossibile caricare la cronologia.',
+      about_modal_title: 'Informazioni su CLAY AI',
+      about_version_label: 'Versione 1.0',
+      about_tagline: 'CLAY è il tuo assistente IA personale, progettato per ricordare il contesto delle tue conversazioni — i tuoi progetti, le tue preferenze e tutto ciò che hai già condiviso — così ogni nuova chat riparte esattamente da dove l\'avevi lasciata.',
+      about_creator_label: 'Creato da',
+      about_section_features: 'Funzionalità principali',
+      about_feature_memory_title: 'Memoria a lungo termine',
+      about_feature_memory_desc: 'CLAY ricorda i tuoi progetti, le tue preferenze e le conversazioni passate tra una sessione e l\'altra, così non devi mai ripeterti.',
+      about_feature_chat_title: 'Modalità Chat',
+      about_feature_chat_desc: 'Parla con CLAY tramite un\'interfaccia di chat testuale veloce e mirata, pensata per conversazioni e attività quotidiane.',
+      about_feature_lang_title: 'Supporto multilingua',
+      about_feature_lang_desc: 'CLAY al momento supporta 11 lingue, così puoi chattare comodamente nella lingua che preferisci.',
+      about_feature_history_title: 'Cronologia chat salvata',
+      about_feature_history_desc: 'Ogni conversazione viene salvata automaticamente e può essere riaperta, rinominata, aggiunta ai preferiti o eliminata in qualsiasi momento dalla barra laterale.',
+      about_feature_files_title: 'Comprensione di immagini e file',
+      about_feature_files_desc: 'Allega una foto o un documento (PDF, Word, TXT) al tuo messaggio e CLAY lo leggerà o lo guarderà prima di rispondere, grazie a un modello di visione dedicato alle immagini.',
+      about_section_tech: 'Informazioni tecniche',
+      about_tech_engine_label: 'Motore IA',
+      about_tech_engine_desc: 'Alimentato da Groq per un\'inferenza rapida, basato sul modello openai/gpt-oss-120b dietro le quinte, con un modello di visione dedicato per leggere le immagini.',
+      about_tech_feedback_label: 'Feedback e segnalazione bug',
+      about_tech_feedback_desc: 'Hai trovato un bug o hai un\'idea per migliorare CLAY? Contatta l\'account amministratore mostrato in questo menu.',
+      about_section_privacy: 'Privacy e fiducia',
+      about_privacy_text: 'Le tue conversazioni e i tuoi ricordi sono conservati in modo sicuro e vengono usati solo per rendere CLAY più utile per te. Non vengono mai condivisi con terze parti.',
+      about_disclaimer_text: 'CLAY può commettere errori. Verifica sempre le informazioni importanti prima di affidarti ad esse.',
+      about_footer_note: 'CLAY AI — creato con cura da NnaellL.',
+      settings_modal_title: 'Impostazioni',
+      settings_section_profile: 'Profilo',
+      settings_change_photo: 'Cambia foto',
+      settings_photo_hint: 'PNG/JPG, max 5MB',
+      settings_display_name: 'Nome visualizzato',
+      settings_email: 'Email',
+      settings_password: 'Cambia password',
+      settings_current_password: 'Password attuale',
+      settings_new_password: 'Nuova password (min. 8 caratteri)',
+      settings_save: 'Salva',
+      settings_section_display: 'Aspetto',
+      settings_light_theme: 'Tema chiaro',
+      settings_light_theme_desc: 'Passa a uno sfondo chiaro.',
+      settings_text_size: 'Dimensione testo chat',
+      settings_text_size_desc: 'Regola la dimensione del testo in chat.',
+      settings_size_small: 'Piccolo',
+      settings_size_medium: 'Medio',
+      settings_size_large: 'Grande',
+      settings_section_chat: 'Chat',
+      settings_enter_to_send: 'Invia con Invio',
+      settings_enter_to_send_desc: 'Se disattivato, Invio crea una nuova riga; usa il pulsante Invia.',
+      settings_section_data: 'Dati',
+      settings_export: 'Scarica cronologia chat (.txt)',
+      settings_delete_all: 'Elimina tutte le conversazioni',
+      settings_delete_all_confirm: 'Eliminare TUTTE le tue conversazioni? Azione irreversibile.',
+      settings_saved: 'Salvato.',
+      settings_export_empty: 'Nessuna conversazione da esportare per ora.',
+    },
+    'ja-JP': {
+      new_chat: '+ 新しいチャット',
+      loading_history: 'チャット履歴を読み込み中...',
+      role_admin: '管理者',
+      role_user: 'ユーザー',
+      menu_settings: '設定',
+      menu_language: '言語',
+      menu_about: 'CLAY AI について',
+      menu_logout: 'ログアウト',
+      lang_modal_title: '言語を選択してください',
+      status_ready: '準備完了',
+      status_error: '問題が発生',
+      status_disconnected: '切断されました',
+      token_label: 'トークン',
+      token_tooltip_title: '直近の返信で使用したコンテキストウィンドウのトークン数',
+      token_tooltip_used: '使用トークン',
+      token_tooltip_prompt: 'プロンプト',
+      token_tooltip_completion: '応答',
+      empty_title: 'CLAY との会話を始めましょう',
+      empty_desc: 'CLAY はあなたが誰か、プロジェクト、これまでに共有した文脈を覚えています。',
+      input_placeholder: 'CLAY にメッセージを送る...',
+      send_btn: '送信',
+      loading_messages: 'メッセージを読み込み中...',
+      load_conv_failed: 'この会話を読み込めませんでした。',
+      confirm_delete_conv: 'この会話を削除しますか？',
+      generic_error: 'エラーが発生しました。',
+      connection_error: 'CLAY サーバーに接続できません。ターミナルで "python src/web.py" が実行中か確認してください。',
+      copy_default: 'コピー',
+      copy_success: 'コピーしました！',
+      copy_fail: 'コピーに失敗しました',
+      code_default_label: 'コード',
+      pinned_marker_title: 'ピン留め',
+      pinned_section_label: '📌 ピン留め',
+      conv_options_title: '会話オプション',
+      unpin_action: '📌 ピン留め解除',
+      pin_action: '📌 ピン留め',
+      rename_action: '✏️ 名前を変更',
+      delete_action: '🗑️ 削除',
+      no_conversations: 'まだ会話がありません。',
+      section_chats: 'チャットとタスク',
+      new_conversation_default: '新しい会話',
+      load_history_failed: '履歴を読み込めませんでした。',
+      about_modal_title: 'CLAY AIについて',
+      about_version_label: 'バージョン 1.0',
+      about_tagline: 'CLAYはあなた専用のAIアシスタントです。プロジェクトや好み、これまで共有してきた内容など、会話の文脈を記憶するように作られているので、新しいチャットでも前回の続きからすぐに始められます。',
+      about_creator_label: '開発者',
+      about_section_features: '主な機能',
+      about_feature_memory_title: '長期記憶',
+      about_feature_memory_desc: 'CLAYはセッションをまたいでプロジェクトや好み、過去の会話を記憶するので、同じことを何度も説明する必要がありません。',
+      about_feature_chat_title: 'チャットモード',
+      about_feature_chat_desc: '日常の会話やタスクのために設計された、高速でシンプルなテキストチャットでCLAYと会話できます。',
+      about_feature_lang_title: '多言語対応',
+      about_feature_lang_desc: 'CLAYは現在11の言語に対応しており、最も使い慣れた言語で快適にチャットできます。',
+      about_feature_history_title: '保存されたチャット履歴',
+      about_feature_history_desc: 'すべての会話は自動的に保存され、サイドバーからいつでも開き直したり、名前を変更したり、ピン留めしたり、削除したりできます。',
+      about_feature_files_title: '画像とファイルの読み取り',
+      about_feature_files_desc: '写真やドキュメント（PDF、Word、TXT）をメッセージに添付すると、CLAYが返信前にそれを読んだり見たりします。画像専用のビジョンモデルによって実現しています。',
+      about_section_tech: '技術情報',
+      about_tech_engine_label: 'AIエンジン',
+      about_tech_engine_desc: '高速な推論のためGroqを使用し、裏側ではopenai/gpt-oss-120bモデルで動作します。画像読み取り専用のビジョンモデルも搭載しています。',
+      about_tech_feedback_label: 'フィードバック・不具合報告',
+      about_tech_feedback_desc: '不具合を見つけた場合や、CLAYをより良くするアイデアがある場合は、このメニューに表示されている管理者アカウントまでご連絡ください。',
+      about_section_privacy: 'プライバシーと信頼',
+      about_privacy_text: 'あなたの会話と記憶は安全に保存され、CLAYをあなたにとってより役立つものにするためだけに使用されます。第三者と共有されることはありません。',
+      about_disclaimer_text: 'CLAYは間違えることがあります。重要な情報については、利用する前に必ず確認してください。',
+      about_footer_note: 'CLAY AI — NnaellLが心を込めて開発しました。',
+      settings_modal_title: '設定',
+      settings_section_profile: 'プロフィール',
+      settings_change_photo: '写真を変更',
+      settings_photo_hint: 'PNG/JPG、最大5MB',
+      settings_display_name: '表示名',
+      settings_email: 'メールアドレス',
+      settings_password: 'パスワードを変更',
+      settings_current_password: '現在のパスワード',
+      settings_new_password: '新しいパスワード（8文字以上）',
+      settings_save: '保存',
+      settings_section_display: '表示',
+      settings_light_theme: 'ライトテーマ',
+      settings_light_theme_desc: '明るい背景に切り替えます。',
+      settings_text_size: 'チャットの文字サイズ',
+      settings_text_size_desc: 'チャットの文字の大きさを調整します。',
+      settings_size_small: '小',
+      settings_size_medium: '中',
+      settings_size_large: '大',
+      settings_section_chat: 'チャット',
+      settings_enter_to_send: 'Enterキーで送信',
+      settings_enter_to_send_desc: 'オフの場合、Enterは改行になります。送信ボタンで送信してください。',
+      settings_section_data: 'データ',
+      settings_export: 'チャット履歴をダウンロード（.txt）',
+      settings_delete_all: 'すべての会話を削除',
+      settings_delete_all_confirm: 'すべての会話を削除しますか？元に戻せません。',
+      settings_saved: '保存しました。',
+      settings_export_empty: 'エクスポートできる会話がまだありません。',
+    },
+    'ko-KR': {
+      new_chat: '+ 새 채팅',
+      loading_history: '채팅 기록을 불러오는 중...',
+      role_admin: '관리자',
+      role_user: '사용자',
+      menu_settings: '설정',
+      menu_language: '언어',
+      menu_about: 'CLAY AI 정보',
+      menu_logout: '로그아웃',
+      lang_modal_title: '언어를 선택하세요',
+      status_ready: '준비 완료',
+      status_error: '문제 발생',
+      status_disconnected: '연결 끊김',
+      token_label: '토큰',
+      token_tooltip_title: '마지막 답변에서 사용된 컨텍스트 윈도우 토큰',
+      token_tooltip_used: '사용된 토큰',
+      token_tooltip_prompt: '프롬프트',
+      token_tooltip_completion: '완료',
+      empty_title: 'CLAY과 대화를 시작하세요',
+      empty_desc: 'CLAY은 당신이 누구인지, 프로젝트, 이전에 공유한 맥락을 기억합니다.',
+      input_placeholder: 'CLAY에게 메시지 보내기...',
+      send_btn: '보내기',
+      loading_messages: '메시지를 불러오는 중...',
+      load_conv_failed: '이 대화를 불러오지 못했습니다.',
+      confirm_delete_conv: '이 대화를 삭제하시겠습니까?',
+      generic_error: '오류가 발생했습니다.',
+      connection_error: 'CLAY 서버에 연결할 수 없습니다. 터미널에서 "python src/web.py"가 계속 실행 중인지 확인하세요.',
+      copy_default: '복사',
+      copy_success: '복사됨!',
+      copy_fail: '복사 실패',
+      code_default_label: '코드',
+      pinned_marker_title: '고정됨',
+      pinned_section_label: '📌 고정됨',
+      conv_options_title: '대화 옵션',
+      unpin_action: '📌 고정 해제',
+      pin_action: '📌 고정',
+      rename_action: '✏️ 이름 변경',
+      delete_action: '🗑️ 삭제',
+      no_conversations: '아직 대화가 없습니다.',
+      section_chats: '채팅 및 작업',
+      new_conversation_default: '새 대화',
+      load_history_failed: '기록을 불러오지 못했습니다.',
+      about_modal_title: 'CLAY AI 소개',
+      about_version_label: '버전 1.0',
+      about_tagline: 'CLAY은 당신만을 위한 개인 AI 어시스턴트로, 프로젝트와 선호도, 이미 공유한 내용 등 대화의 맥락을 기억하도록 설계되었습니다. 그래서 새로운 대화를 시작해도 이전에 멈췄던 지점부터 바로 이어갈 수 있습니다.',
+      about_creator_label: '제작자',
+      about_section_features: '주요 기능',
+      about_feature_memory_title: '장기 기억',
+      about_feature_memory_desc: 'CLAY은 세션이 바뀌어도 프로젝트, 선호도, 이전 대화를 기억하므로 같은 내용을 반복해서 설명할 필요가 없습니다.',
+      about_feature_chat_title: '채팅 모드',
+      about_feature_chat_desc: '일상적인 대화와 작업을 위해 설계된 빠르고 간결한 텍스트 채팅 인터페이스로 CLAY과 대화하세요.',
+      about_feature_lang_title: '다국어 지원',
+      about_feature_lang_desc: 'CLAY은 현재 11개 언어를 지원하므로 가장 편한 언어로 편하게 대화할 수 있습니다.',
+      about_feature_history_title: '저장된 대화 기록',
+      about_feature_history_desc: '모든 대화는 자동으로 저장되며, 사이드바에서 언제든지 다시 열거나 이름을 바꾸거나 고정하거나 삭제할 수 있습니다.',
+      about_feature_files_title: '이미지 및 파일 이해',
+      about_feature_files_desc: '메시지에 사진이나 문서(PDF, Word, TXT)를 첨부하면 CLAY이 답장하기 전에 읽거나 살펴봅니다. 이미지를 위한 전용 비전 모델을 사용합니다.',
+      about_section_tech: '기술 정보',
+      about_tech_engine_label: 'AI 엔진',
+      about_tech_engine_desc: '빠른 추론을 위해 Groq로 구동되며, 내부적으로 openai/gpt-oss-120b 모델을 기반으로 작동합니다. 이미지를 읽기 위한 전용 비전 모델도 갖추고 있습니다.',
+      about_tech_feedback_label: '피드백 및 버그 신고',
+      about_tech_feedback_desc: '버그를 발견했거나 CLAY을 개선할 아이디어가 있나요? 이 메뉴에 표시된 관리자 계정으로 연락해 주세요.',
+      about_section_privacy: '개인정보 보호와 신뢰',
+      about_privacy_text: '당신의 대화와 기억은 안전하게 저장되며, CLAY이 당신에게 더 도움이 되도록 하는 목적으로만 사용됩니다. 제3자와 공유되지 않습니다.',
+      about_disclaimer_text: 'CLAY은 실수를 할 수 있습니다. 중요한 정보는 반드시 다시 한번 확인한 후 참고해 주세요.',
+      about_footer_note: 'CLAY AI — NnaellL이 정성껏 만들었습니다.',
+      settings_modal_title: '설정',
+      settings_section_profile: '프로필',
+      settings_change_photo: '사진 변경',
+      settings_photo_hint: 'PNG/JPG, 최대 5MB',
+      settings_display_name: '표시 이름',
+      settings_email: '이메일',
+      settings_password: '비밀번호 변경',
+      settings_current_password: '현재 비밀번호',
+      settings_new_password: '새 비밀번호 (최소 8자)',
+      settings_save: '저장',
+      settings_section_display: '화면',
+      settings_light_theme: '라이트 테마',
+      settings_light_theme_desc: '밝은 배경으로 전환합니다.',
+      settings_text_size: '채팅 글자 크기',
+      settings_text_size_desc: '채팅 글자 크기를 조정합니다.',
+      settings_size_small: '작게',
+      settings_size_medium: '보통',
+      settings_size_large: '크게',
+      settings_section_chat: '채팅',
+      settings_enter_to_send: 'Enter로 메시지 보내기',
+      settings_enter_to_send_desc: '끄면 Enter는 줄바꿈이 되며, 보내기 버튼으로 전송합니다.',
+      settings_section_data: '데이터',
+      settings_export: '대화 기록 다운로드 (.txt)',
+      settings_delete_all: '모든 대화 삭제',
+      settings_delete_all_confirm: '모든 대화를 삭제하시겠습니까? 되돌릴 수 없습니다.',
+      settings_saved: '저장되었습니다.',
+      settings_export_empty: '아직 내보낼 대화가 없습니다.',
+    },
+    'pt-BR': {
+      new_chat: '+ Nova conversa',
+      loading_history: 'Carregando histórico de chat...',
+      role_admin: 'Administrador',
+      role_user: 'Usuário',
+      menu_settings: 'Configurações',
+      menu_language: 'Idioma',
+      menu_about: 'Sobre o CLAY AI',
+      menu_logout: 'Sair',
+      lang_modal_title: 'Escolha seu idioma',
+      status_ready: 'Pronto',
+      status_error: 'Com problemas',
+      status_disconnected: 'Desconectado',
+      token_label: 'TOKENS',
+      token_tooltip_title: 'Tokens da janela de contexto usados na última resposta',
+      token_tooltip_used: 'Tokens usados',
+      token_tooltip_prompt: 'Prompt',
+      token_tooltip_completion: 'Conclusão',
+      empty_title: 'Comece uma conversa com o CLAY',
+      empty_desc: 'O CLAY lembra quem você é, seus projetos e o contexto já compartilhado.',
+      input_placeholder: 'Escreva uma mensagem para o CLAY...',
+      send_btn: 'Enviar',
+      loading_messages: 'Carregando mensagens...',
+      load_conv_failed: 'Não foi possível carregar esta conversa.',
+      confirm_delete_conv: 'Excluir esta conversa?',
+      generic_error: 'Ocorreu um erro.',
+      connection_error: 'Não foi possível conectar ao servidor CLAY. Verifique se "python src/web.py" ainda está rodando no terminal.',
+      copy_default: 'Copiar',
+      copy_success: 'Copiado!',
+      copy_fail: 'Falha ao copiar',
+      code_default_label: 'código',
+      pinned_marker_title: 'Fixado',
+      pinned_section_label: '📌 Fixadas',
+      conv_options_title: 'Opções da conversa',
+      unpin_action: '📌 Desafixar',
+      pin_action: '📌 Fixar',
+      rename_action: '✏️ Renomear',
+      delete_action: '🗑️ Excluir',
+      no_conversations: 'Ainda não há conversas.',
+      section_chats: 'Conversas e tarefas',
+      new_conversation_default: 'Nova conversa',
+      load_history_failed: 'Falha ao carregar o histórico.',
+      about_modal_title: 'Sobre o CLAY AI',
+      about_version_label: 'Versão 1.0',
+      about_tagline: 'O CLAY é seu assistente de IA pessoal, criado para lembrar o contexto das suas conversas — seus projetos, preferências e tudo o que você já compartilhou — para que cada novo chat continue exatamente de onde você parou.',
+      about_creator_label: 'Criado por',
+      about_section_features: 'Principais recursos',
+      about_feature_memory_title: 'Memória de longo prazo',
+      about_feature_memory_desc: 'O CLAY lembra seus projetos, preferências e conversas anteriores entre sessões, para que você nunca precise se repetir.',
+      about_feature_chat_title: 'Modo Chat',
+      about_feature_chat_desc: 'Converse com o CLAY por uma interface de chat baseada em texto, rápida e direta, feita para conversas e tarefas do dia a dia.',
+      about_feature_lang_title: 'Suporte a múltiplos idiomas',
+      about_feature_lang_desc: 'O CLAY atualmente oferece suporte a 11 idiomas, para você conversar com tranquilidade no idioma com que mais se sente à vontade.',
+      about_feature_history_title: 'Histórico de conversas salvo',
+      about_feature_history_desc: 'Cada conversa é salva automaticamente e pode ser reaberta, renomeada, fixada ou excluída a qualquer momento pela barra lateral.',
+      about_feature_files_title: 'Compreensão de Imagens e Arquivos',
+      about_feature_files_desc: 'Anexe uma foto ou documento (PDF, Word, TXT) à sua mensagem e o CLAY vai lê-lo ou analisá-lo antes de responder, usando um modelo de visão dedicado para imagens.',
+      about_section_tech: 'Informações técnicas',
+      about_tech_engine_label: 'Mecanismo de IA',
+      about_tech_engine_desc: 'Alimentado pelo Groq para inferência rápida, rodando sobre o modelo openai/gpt-oss-120b nos bastidores, com um modelo de visão dedicado para leitura de imagens.',
+      about_tech_feedback_label: 'Feedback e relatos de bugs',
+      about_tech_feedback_desc: 'Encontrou um bug ou tem uma ideia para melhorar o CLAY? Entre em contato pela conta de administrador mostrada neste menu.',
+      about_section_privacy: 'Privacidade e confiança',
+      about_privacy_text: 'Suas conversas e memórias são armazenadas com segurança e usadas apenas para tornar o CLAY mais útil para você. Elas nunca são compartilhadas com terceiros.',
+      about_disclaimer_text: 'O CLAY pode cometer erros. Sempre verifique informações importantes antes de confiar nelas.',
+      about_footer_note: 'CLAY AI — criado com cuidado por NnaellL.',
+      settings_modal_title: 'Configurações',
+      settings_section_profile: 'Perfil',
+      settings_change_photo: 'Alterar Foto',
+      settings_photo_hint: 'PNG/JPG, máx. 5MB',
+      settings_display_name: 'Nome de Exibição',
+      settings_email: 'E-mail',
+      settings_password: 'Alterar Senha',
+      settings_current_password: 'Senha atual',
+      settings_new_password: 'Nova senha (mín. 8 caracteres)',
+      settings_save: 'Salvar',
+      settings_section_display: 'Exibição',
+      settings_light_theme: 'Tema Claro',
+      settings_light_theme_desc: 'Mudar para um visual de fundo claro.',
+      settings_text_size: 'Tamanho do Texto do Chat',
+      settings_text_size_desc: 'Ajuste o tamanho do texto no chat.',
+      settings_size_small: 'Pequeno',
+      settings_size_medium: 'Médio',
+      settings_size_large: 'Grande',
+      settings_section_chat: 'Chat',
+      settings_enter_to_send: 'Enviar Mensagem com Enter',
+      settings_enter_to_send_desc: 'Se desativado, Enter cria uma nova linha; use o botão Enviar.',
+      settings_section_data: 'Dados',
+      settings_export: 'Baixar Histórico de Conversas (.txt)',
+      settings_delete_all: 'Excluir Todas as Conversas',
+      settings_delete_all_confirm: 'Excluir TODAS as suas conversas? Esta ação não pode ser desfeita.',
+      settings_saved: 'Salvo.',
+      settings_export_empty: 'Ainda não há conversas para exportar.',
+    },
+    'es-419': {
+      new_chat: '+ Chat nuevo',
+      loading_history: 'Cargando historial de chat...',
+      role_admin: 'Administrador',
+      role_user: 'Usuario',
+      menu_settings: 'Configuración',
+      menu_language: 'Idioma',
+      menu_about: 'Acerca de CLAY AI',
+      menu_logout: 'Cerrar sesión',
+      lang_modal_title: 'Elige tu idioma',
+      status_ready: 'Listo',
+      status_error: 'Con problemas',
+      status_disconnected: 'Desconectado',
+      token_label: 'TOKENS',
+      token_tooltip_title: 'Tokens de la ventana de contexto usados en la última respuesta',
+      token_tooltip_used: 'Tokens usados',
+      token_tooltip_prompt: 'Prompt',
+      token_tooltip_completion: 'Respuesta',
+      empty_title: 'Inicia una conversación con CLAY',
+      empty_desc: 'CLAY recuerda quién eres, tus proyectos y el contexto que ya compartiste.',
+      input_placeholder: 'Escribe un mensaje para CLAY...',
+      send_btn: 'Enviar',
+      loading_messages: 'Cargando mensajes...',
+      load_conv_failed: 'No se pudo cargar esta conversación.',
+      confirm_delete_conv: '¿Eliminar esta conversación?',
+      generic_error: 'Ocurrió un error.',
+      connection_error: 'No se pudo conectar con el servidor de CLAY. Verifica que "python src/web.py" siga ejecutándose en la terminal.',
+      copy_default: 'Copiar',
+      copy_success: '¡Copiado!',
+      copy_fail: 'Error al copiar',
+      code_default_label: 'código',
+      pinned_marker_title: 'Fijado',
+      pinned_section_label: '📌 Fijadas',
+      conv_options_title: 'Opciones de la conversación',
+      unpin_action: '📌 Desfijar',
+      pin_action: '📌 Fijar',
+      rename_action: '✏️ Renombrar',
+      delete_action: '🗑️ Eliminar',
+      no_conversations: 'Todavía no hay conversaciones.',
+      section_chats: 'Chats y tareas',
+      new_conversation_default: 'Conversación nueva',
+      load_history_failed: 'No se pudo cargar el historial.',
+      about_modal_title: 'Acerca de CLAY AI',
+      about_version_label: 'Versión 1.0',
+      about_tagline: 'CLAY es tu asistente de IA personal, creado para recordar el contexto de tus conversaciones — tus proyectos, preferencias y todo lo que ya has compartido — para que cada chat nuevo continúe justo donde lo dejaste.',
+      about_creator_label: 'Creado por',
+      about_section_features: 'Funciones principales',
+      about_feature_memory_title: 'Memoria a largo plazo',
+      about_feature_memory_desc: 'CLAY recuerda tus proyectos, preferencias y conversaciones pasadas entre sesiones, para que nunca tengas que repetirte.',
+      about_feature_chat_title: 'Modo Chat',
+      about_feature_chat_desc: 'Habla con CLAY a través de una interfaz de chat de texto rápida y directa, pensada para conversaciones y tareas del día a día.',
+      about_feature_lang_title: 'Soporte multiidioma',
+      about_feature_lang_desc: 'CLAY actualmente admite 11 idiomas, para que puedas chatear cómodamente en el idioma que prefieras.',
+      about_feature_history_title: 'Historial de chat guardado',
+      about_feature_history_desc: 'Cada conversación se guarda automáticamente y se puede volver a abrir, renombrar, fijar o eliminar en cualquier momento desde la barra lateral.',
+      about_feature_files_title: 'Comprensión de Imágenes y Archivos',
+      about_feature_files_desc: 'Adjunta una foto o documento (PDF, Word, TXT) a tu mensaje y CLAY lo leerá o lo mirará antes de responder, con un modelo de visión dedicado para imágenes.',
+      about_section_tech: 'Información técnica',
+      about_tech_engine_label: 'Motor de IA',
+      about_tech_engine_desc: 'Impulsado por Groq para una inferencia rápida, funcionando sobre el modelo openai/gpt-oss-120b por detrás, con un modelo de visión dedicado para leer imágenes.',
+      about_tech_feedback_label: 'Comentarios e informes de errores',
+      about_tech_feedback_desc: '¿Encontraste un error o tienes una idea para mejorar CLAY? Contacta a la cuenta de administrador que aparece en este menú.',
+      about_section_privacy: 'Privacidad y confianza',
+      about_privacy_text: 'Tus conversaciones y recuerdos se almacenan de forma segura y solo se usan para que CLAY te sea más útil. Nunca se comparten con terceros.',
+      about_disclaimer_text: 'CLAY puede cometer errores. Verifica siempre la información importante antes de confiar en ella.',
+      about_footer_note: 'CLAY AI — creado con dedicación por NnaellL.',
+      settings_modal_title: 'Configuración',
+      settings_section_profile: 'Perfil',
+      settings_change_photo: 'Cambiar Foto',
+      settings_photo_hint: 'PNG/JPG, máx. 5MB',
+      settings_display_name: 'Nombre para Mostrar',
+      settings_email: 'Correo electrónico',
+      settings_password: 'Cambiar Contraseña',
+      settings_current_password: 'Contraseña actual',
+      settings_new_password: 'Nueva contraseña (mín. 8 caracteres)',
+      settings_save: 'Guardar',
+      settings_section_display: 'Pantalla',
+      settings_light_theme: 'Tema Claro',
+      settings_light_theme_desc: 'Cambiar a un fondo claro.',
+      settings_text_size: 'Tamaño del Texto del Chat',
+      settings_text_size_desc: 'Ajusta el tamaño del texto en el chat.',
+      settings_size_small: 'Pequeño',
+      settings_size_medium: 'Mediano',
+      settings_size_large: 'Grande',
+      settings_section_chat: 'Chat',
+      settings_enter_to_send: 'Enviar Mensaje con Enter',
+      settings_enter_to_send_desc: 'Si está desactivado, Enter crea una nueva línea; usa el botón Enviar.',
+      settings_section_data: 'Datos',
+      settings_export: 'Descargar Historial de Chats (.txt)',
+      settings_delete_all: 'Eliminar Todas las Conversaciones',
+      settings_delete_all_confirm: '¿Eliminar TODAS tus conversaciones? Esto no se puede deshacer.',
+      settings_saved: 'Guardado.',
+      settings_export_empty: 'Aún no hay conversaciones para exportar.',
+    },
+    'es-ES': {
+      new_chat: '+ Chat nuevo',
+      loading_history: 'Cargando historial de chat...',
+      role_admin: 'Administrador',
+      role_user: 'Usuario',
+      menu_settings: 'Ajustes',
+      menu_language: 'Idioma',
+      menu_about: 'Acerca de CLAY AI',
+      menu_logout: 'Cerrar sesión',
+      lang_modal_title: 'Elige tu idioma',
+      status_ready: 'Listo',
+      status_error: 'Con problemas',
+      status_disconnected: 'Desconectado',
+      token_label: 'TOKENS',
+      token_tooltip_title: 'Tokens de la ventana de contexto usados en la última respuesta',
+      token_tooltip_used: 'Tokens usados',
+      token_tooltip_prompt: 'Prompt',
+      token_tooltip_completion: 'Respuesta',
+      empty_title: 'Empieza una conversación con CLAY',
+      empty_desc: 'CLAY recuerda quién eres, tus proyectos y el contexto que ya has compartido.',
+      input_placeholder: 'Escribe un mensaje para CLAY...',
+      send_btn: 'Enviar',
+      loading_messages: 'Cargando mensajes...',
+      load_conv_failed: 'No se pudo cargar esta conversación.',
+      confirm_delete_conv: '¿Eliminar esta conversación?',
+      generic_error: 'Se ha producido un error.',
+      connection_error: 'No se pudo conectar con el servidor de CLAY. Comprueba que "python src/web.py" se siga ejecutando en la terminal.',
+      copy_default: 'Copiar',
+      copy_success: '¡Copiado!',
+      copy_fail: 'Error al copiar',
+      code_default_label: 'código',
+      pinned_marker_title: 'Fijado',
+      pinned_section_label: '📌 Fijadas',
+      conv_options_title: 'Opciones de la conversación',
+      unpin_action: '📌 Desfijar',
+      pin_action: '📌 Fijar',
+      rename_action: '✏️ Renombrar',
+      delete_action: '🗑️ Eliminar',
+      no_conversations: 'Todavía no hay conversaciones.',
+      section_chats: 'Chats y tareas',
+      new_conversation_default: 'Conversación nueva',
+      load_history_failed: 'No se pudo cargar el historial.',
+      about_modal_title: 'Acerca de CLAY AI',
+      about_version_label: 'Versión 1.0',
+      about_tagline: 'CLAY es tu asistente de IA personal, diseñado para recordar el contexto de tus conversaciones — tus proyectos, preferencias y todo lo que ya has compartido — para que cada chat nuevo continúe justo donde lo dejaste.',
+      about_creator_label: 'Creado por',
+      about_section_features: 'Funciones principales',
+      about_feature_memory_title: 'Memoria a largo plazo',
+      about_feature_memory_desc: 'CLAY recuerda tus proyectos, preferencias y conversaciones anteriores entre sesiones, para que nunca tengas que repetirte.',
+      about_feature_chat_title: 'Modo Chat',
+      about_feature_chat_desc: 'Habla con CLAY mediante una interfaz de chat de texto rápida y directa, pensada para conversaciones y tareas del día a día.',
+      about_feature_lang_title: 'Compatibilidad con varios idiomas',
+      about_feature_lang_desc: 'CLAY admite actualmente 11 idiomas, para que puedas chatear cómodamente en el idioma con el que te sientas más cómodo.',
+      about_feature_history_title: 'Historial de chat guardado',
+      about_feature_history_desc: 'Cada conversación se guarda automáticamente y puede reabrirse, renombrarse, fijarse o eliminarse en cualquier momento desde la barra lateral.',
+      about_feature_files_title: 'Comprensión de Imágenes y Archivos',
+      about_feature_files_desc: 'Adjunta una foto o un documento (PDF, Word, TXT) a tu mensaje y CLAY lo leerá o lo mirará antes de responder, gracias a un modelo de visión dedicado para imágenes.',
+      about_section_tech: 'Información técnica',
+      about_tech_engine_label: 'Motor de IA',
+      about_tech_engine_desc: 'Impulsado por Groq para una inferencia rápida, funcionando sobre el modelo openai/gpt-oss-120b por detrás, con un modelo de visión dedicado para leer imágenes.',
+      about_tech_feedback_label: 'Comentarios e informes de fallos',
+      about_tech_feedback_desc: '¿Has encontrado un fallo o tienes una idea para mejorar CLAY? Ponte en contacto con la cuenta de administrador que aparece en este menú.',
+      about_section_privacy: 'Privacidad y confianza',
+      about_privacy_text: 'Tus conversaciones y recuerdos se almacenan de forma segura y solo se utilizan para que CLAY te resulte más útil. Nunca se comparten con terceros.',
+      about_disclaimer_text: 'CLAY puede cometer errores. Verifica siempre la información importante antes de confiar en ella.',
+      about_footer_note: 'CLAY AI — creado con dedicación por NnaellL.',
+      settings_modal_title: 'Configuración',
+      settings_section_profile: 'Perfil',
+      settings_change_photo: 'Cambiar Foto',
+      settings_photo_hint: 'PNG/JPG, máx. 5MB',
+      settings_display_name: 'Nombre Mostrado',
+      settings_email: 'Correo electrónico',
+      settings_password: 'Cambiar Contraseña',
+      settings_current_password: 'Contraseña actual',
+      settings_new_password: 'Nueva contraseña (mín. 8 caracteres)',
+      settings_save: 'Guardar',
+      settings_section_display: 'Pantalla',
+      settings_light_theme: 'Tema Claro',
+      settings_light_theme_desc: 'Cambiar a un fondo claro.',
+      settings_text_size: 'Tamaño del Texto del Chat',
+      settings_text_size_desc: 'Ajusta el tamaño del texto en el chat.',
+      settings_size_small: 'Pequeño',
+      settings_size_medium: 'Mediano',
+      settings_size_large: 'Grande',
+      settings_section_chat: 'Chat',
+      settings_enter_to_send: 'Enviar Mensaje con Enter',
+      settings_enter_to_send_desc: 'Si está desactivado, Enter crea una nueva línea; usa el botón Enviar.',
+      settings_section_data: 'Datos',
+      settings_export: 'Descargar Historial de Chats (.txt)',
+      settings_delete_all: 'Eliminar Todas las Conversaciones',
+      settings_delete_all_confirm: '¿Eliminar TODAS tus conversaciones? Esto no se puede deshacer.',
+      settings_saved: 'Guardado.',
+      settings_export_empty: 'Aún no hay conversaciones para exportar.',
+    },
+  };
+
+  const DEFAULT_LANG = 'en-US';
+  const LANG_STORAGE_KEY = 'clay_language';
+
+  function getSelectedLanguage() {
+    return localStorage.getItem(LANG_STORAGE_KEY) || DEFAULT_LANG;
+  }
+
+  let currentLang = getSelectedLanguage();
+
+  function t(key) {
+    const table = I18N[currentLang] || I18N[DEFAULT_LANG];
+    return (table && table[key]) || (I18N[DEFAULT_LANG] && I18N[DEFAULT_LANG][key]) || key;
+  }
+
+  function applyStaticTranslations() {
+    document.documentElement.lang = currentLang.split('-')[0];
+
+    document.querySelectorAll('[data-i18n]').forEach((el) => {
+      const key = el.getAttribute('data-i18n');
+      if (key) el.textContent = t(key);
+    });
+
+    document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+      const key = el.getAttribute('data-i18n-placeholder');
+      if (key) el.placeholder = t(key);
+    });
+
+    document.querySelectorAll('[data-i18n-title]').forEach((el) => {
+      const key = el.getAttribute('data-i18n-title');
+      if (key) el.title = t(key);
+    });
+  }
+
+  function setStatus(key) {
+    currentStatusKey = key;
+    statusText.textContent = t(key);
+  }
+
+  function setLanguage(code) {
+    currentLang = I18N[code] ? code : DEFAULT_LANG;
+    localStorage.setItem(LANG_STORAGE_KEY, currentLang);
+
+    applyStaticTranslations();
+    setStatus(currentStatusKey);
+
+    // Render ulang bagian-bagian dinamis supaya ikut berubah bahasa.
+    renderConvList();
+    if (document.getElementById('emptyState')) showEmptyState();
+    if (lastUsageData) updateTokenUsage(lastUsageData);
+  }
+
+  // Terapkan bahasa yang tersimpan (atau default) segera saat halaman
+  // dimuat, supaya teks statis (yang ditulis dalam Bahasa Indonesia di
+  // HTML) langsung berubah sesuai preferensi tanpa perlu buka modal dulu.
+  applyStaticTranslations();
+  setStatus('status_ready');
+
+  function updateTokenUsage(usage) {
+    if (!usage) return;
+
+    lastUsageData = usage;
+
+    const pct = Math.max(0, Math.min(100, usage.percent_used || 0));
+
+    tuFill.style.width = pct + '%';
+    tuPct.textContent = pct + '%';
+
+    tokenUsage.classList.remove('tu-warn', 'tu-danger');
+    if (pct >= 90) {
+      tokenUsage.classList.add('tu-danger');
+    } else if (pct >= 70) {
+      tokenUsage.classList.add('tu-warn');
+    }
+
+    const numberLocale = currentLang || 'en-US';
+    const promptT = (usage.prompt_tokens || 0).toLocaleString(numberLocale);
+    const compT = (usage.completion_tokens || 0).toLocaleString(numberLocale);
+    const totalT = (usage.total_tokens || 0).toLocaleString(numberLocale);
+    const windowT = (usage.context_window || 0).toLocaleString(numberLocale);
+
+    tokenUsage.title =
+      `${t('token_tooltip_used')}: ${totalT} / ${windowT}\n` +
+      `${t('token_tooltip_prompt')}: ${promptT} · ${t('token_tooltip_completion')}: ${compT}`;
+  }
+
+  async function refreshTokenUsage() {
+    try {
+      const res = await fetch('/api/usage');
+      if (!res.ok) return;
+      const data = await res.json();
+      updateTokenUsage(data);
+    } catch (err) {
+      // Diamkan -- widget token bersifat non-kritis untuk chat.
+    }
+  }
+
+  function scrollToBottom() {
+    chatLog.scrollTop = chatLog.scrollHeight;
+  }
+
+  function hideEmptyState() {
+    if (document.getElementById('emptyState')) {
+      document.getElementById('emptyState').remove();
+    }
+  }
+
+  function showEmptyState() {
+    chatLog.innerHTML = '';
+    const div = document.createElement('div');
+    div.className = 'empty-state';
+    div.id = 'emptyState';
+    div.innerHTML = `
+      <img class="glyph" src="{{ url_for('static', filename='logo.png') }}" alt="">
+      <h2>${escapeHtml(t('empty_title'))}</h2>
+      <p>${escapeHtml(t('empty_desc'))}</p>
+    `;
+    chatLog.appendChild(div);
+  }
+
+  // ---------------------------------------------------
+  // RENDER MARKDOWN RINGAN UNTUK BALASAN CLAY
+  // ---------------------------------------------------
+  //
+  // Cuma balasan AI ('ai') yang dirapikan lewat sini -- pesan yang
+  // KAMU ketik sendiri (who === 'me') tetap ditampilkan apa adanya
+  // (lihat addBubble() di bawah), supaya teks yang kamu tulis tidak
+  // ikut "diinterpretasi" jadi heading/list/dsb kalau kebetulan
+  // mengandung karakter seperti # atau *.
+  //
+  // Cakupannya sengaja dibuat kecil (bukan library markdown penuh):
+  //   - blok kode ```lang ... ```  -> kotak kode + tombol "Salin"
+  //   - `kode inline`
+  //   - **tebal**, *miring*
+  //   - # / ## / ### heading
+  //   - - item / * item -> bullet list
+  //   - 1. item          -> numbered list
+  //   - baris/paragraf biasa
+  //
+  // Semua teks non-kode di-escape dulu (escapeHtml) SEBELUM diberi
+  // tag HTML, jadi aman dari balasan yang kebetulan berisi karakter
+  // '<', '>', dsb -- tidak akan dieksekusi sebagai HTML asing.
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function renderInlineMarkdown(escaped) {
+    return escaped
+      .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, '<em>$1</em>');
+  }
+
+  // ---------------------------------------------------
+  // TABEL MARKDOWN (| kolom | kolom |)
+  // ---------------------------------------------------
+  // Baris "|---|---|" di bawah header adalah penanda tabel resmi.
+  // Tanpa ini, tabel yang diketik AI cuma akan tampil sebagai teks
+  // biasa berisi karakter '|' dan '-' -- makanya perlu dideteksi dan
+  // diubah jadi elemen <table> asli supaya rapi.
+
+  function isTableSeparatorLine(line) {
+    // Hanya boleh berisi spasi, '|', ':' dan '-', dan minimal ada satu '-'.
+    return /^[\s|:-]+$/.test(line) && line.includes('-') && line.includes('|');
+  }
+
+  function splitTableRow(line) {
+    let trimmed = line.trim();
+    if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
+    if (trimmed.endsWith('|')) trimmed = trimmed.slice(0, -1);
+
+    const cells = [];
+    let current = '';
+    for (let i = 0; i < trimmed.length; i++) {
+      const ch = trimmed[i];
+      if (ch === '\\' && trimmed[i + 1] === '|') {
+        current += '|';
+        i++;
+      } else if (ch === '|') {
+        cells.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    cells.push(current.trim());
+    return cells;
+  }
+
+  function tableCellAlign(separatorCell) {
+    const s = separatorCell.trim();
+    const left = s.startsWith(':');
+    const right = s.endsWith(':');
+    if (left && right) return 'center';
+    if (right) return 'right';
+    if (left) return 'left';
+    return '';
+  }
+
+  function buildTableHtml(headerCells, aligns, bodyRows) {
+    const thHtml = headerCells.map((cell, idx) => {
+      const align = aligns[idx] ? ` style="text-align:${aligns[idx]}"` : '';
+      return `<th${align}>${renderInlineMarkdown(escapeHtml(cell))}</th>`;
+    }).join('');
+
+    const rowsHtml = bodyRows.map(row => {
+      const tdHtml = headerCells.map((_, idx) => {
+        const align = aligns[idx] ? ` style="text-align:${aligns[idx]}"` : '';
+        const cell = row[idx] !== undefined ? row[idx] : '';
+        return `<td${align}>${renderInlineMarkdown(escapeHtml(cell))}</td>`;
+      }).join('');
+      return `<tr>${tdHtml}</tr>`;
+    }).join('');
+
+    return `<div class="msg-table-wrap"><table class="msg-table">` +
+      `<thead><tr>${thHtml}</tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
+  }
+
+  function renderBlockMarkdown(text) {
+    const lines = text.split('\n');
+    let html = '';
+    let paraBuffer = [];
+    let listBuffer = [];
+    let listType = null; // 'ul' | 'ol'
+
+    function flushPara() {
+      if (!paraBuffer.length) return;
+      html += '<p>' + paraBuffer.map(l => renderInlineMarkdown(escapeHtml(l))).join('<br>') + '</p>';
+      paraBuffer = [];
+    }
+
+    function flushList() {
+      if (!listBuffer.length) return;
+      const tag = listType;
+      html += `<${tag} class="msg-list">` +
+        listBuffer.map(li => `<li>${renderInlineMarkdown(escapeHtml(li))}</li>`).join('') +
+        `</${tag}>`;
+      listBuffer = [];
+      listType = null;
+    }
+
+    for (let i = 0; i < lines.length; i++) {
+      const rawLine = lines[i];
+      const trimmed = rawLine.trim();
+
+      if (!trimmed) { flushPara(); flushList(); continue; }
+
+      // Placeholder blok kode (lihat renderMessageContent) -- selalu
+      // sendiri di barisnya, jangan ikut dianggap paragraf/list.
+      if (/^\u0000CODEBLOCK\d+\u0000$/.test(trimmed)) {
+        flushPara(); flushList();
+        html += trimmed;
+        continue;
+      }
+
+      // Tabel markdown: baris berisi '|' yang langsung diikuti baris
+      // pemisah "|---|---|" di bawahnya.
+      if (trimmed.includes('|') && i + 1 < lines.length && isTableSeparatorLine(lines[i + 1].trim())) {
+        flushPara(); flushList();
+        const headerCells = splitTableRow(trimmed);
+        const aligns = splitTableRow(lines[i + 1].trim()).map(tableCellAlign);
+        const bodyRows = [];
+        let j = i + 2;
+        while (
+          j < lines.length &&
+          lines[j].trim() &&
+          lines[j].trim().includes('|') &&
+          !/^\u0000CODEBLOCK\d+\u0000$/.test(lines[j].trim())
+        ) {
+          bodyRows.push(splitTableRow(lines[j].trim()));
+          j++;
+        }
+        html += buildTableHtml(headerCells, aligns, bodyRows);
+        i = j - 1;
+        continue;
+      }
+
+      const headerMatch = trimmed.match(/^(#{1,6})\s+(.*)$/);
+      if (headerMatch) {
+        flushPara(); flushList();
+        const level = headerMatch[1].length;
+        html += `<h${level}>` + renderInlineMarkdown(escapeHtml(headerMatch[2])) + `</h${level}>`;
+        continue;
+      }
+
+      const ulMatch = trimmed.match(/^[-*]\s+(.*)$/);
+      if (ulMatch) {
+        flushPara();
+        if (listType && listType !== 'ul') flushList();
+        listType = 'ul';
+        listBuffer.push(ulMatch[1]);
+        continue;
+      }
+
+      const olMatch = trimmed.match(/^\d+\.\s+(.*)$/);
+      if (olMatch) {
+        flushPara();
+        if (listType && listType !== 'ol') flushList();
+        listType = 'ol';
+        listBuffer.push(olMatch[1]);
+        continue;
+      }
+
+      flushList();
+      paraBuffer.push(trimmed);
+    }
+
+    flushPara();
+    flushList();
+
+    return html;
+  }
+
+  function buildCodeBlockHtml(lang, code) {
+    const fallback = t('code_default_label');
+    const label = (lang || fallback).trim() || fallback;
+    return `<div class="code-block">` +
+      `<div class="code-block-header">` +
+        `<span class="code-lang">${escapeHtml(label)}</span>` +
+        `<button type="button" class="code-copy-btn">${escapeHtml(t('copy_default'))}</button>` +
+      `</div>` +
+      `<pre><code>${escapeHtml(code)}</code></pre>` +
+    `</div>`;
+  }
+
+  function renderMessageContent(rawText) {
+    const codeBlocks = [];
+
+    // Tarik semua blok ```lang\n...\n``` keluar dulu, ganti dengan
+    // placeholder -- supaya isi kode TIDAK ikut diproses sebagai
+    // markdown (list/bold/dst di dalam kode harus apa adanya).
+    const withPlaceholders = String(rawText).replace(
+      /```(\w+)?\n?([\s\S]*?)```/g,
+      (match, lang, code) => {
+        const idx = codeBlocks.length;
+        codeBlocks.push({ lang, code: code.replace(/\n$/, '') });
+        return `\u0000CODEBLOCK${idx}\u0000`;
+      }
+    );
+
+    let html = renderBlockMarkdown(withPlaceholders);
+
+    codeBlocks.forEach((block, idx) => {
+      const placeholder = `\u0000CODEBLOCK${idx}\u0000`;
+      const codeHtml = buildCodeBlockHtml(block.lang, block.code);
+      // Placeholder bisa saja kebungkus <p>...</p> oleh renderBlockMarkdown
+      // kalau baris itu kosong sendirian -- lepas pembungkusnya dulu.
+      html = html.split(`<p>${placeholder}</p>`).join(codeHtml);
+      html = html.split(placeholder).join(codeHtml);
+    });
+
+    return html;
+  }
+
+  // Tombol "Salin" di tiap blok kode -- pakai event delegation
+  // karena bubble-nya dibuat & dibongkar dinamis.
+  chatLog.addEventListener('click', (event) => {
+    const btn = event.target.closest('.code-copy-btn');
+    if (!btn) return;
+
+    const codeEl = btn.closest('.code-block').querySelector('code');
+    if (!codeEl) return;
+
+    navigator.clipboard.writeText(codeEl.textContent).then(() => {
+      btn.textContent = t('copy_success');
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = t('copy_default');
+        btn.classList.remove('copied');
+      }, 1500);
+    }).catch(() => {
+      btn.textContent = t('copy_fail');
+      setTimeout(() => { btn.textContent = t('copy_default'); }, 1500);
+    });
+  });
+
+  function addBubble(text, who, isError, imageUrl) {
+    hideEmptyState();
+
+    const row = document.createElement('div');
+    row.className = 'row ' + (who === 'me' ? 'me' : 'ai');
+
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble' + (isError ? ' error' : '');
+
+    if (who === 'me') {
+      if (imageUrl) {
+        const img = document.createElement('img');
+        img.src = imageUrl;
+        img.className = 'bubble-image';
+        img.alt = 'Gambar terlampir';
+        img.addEventListener('click', () => window.open(imageUrl, '_blank'));
+        bubble.appendChild(img);
+      }
+
+      if (text) {
+        // Pesan yang kamu ketik sendiri: tampil apa adanya, tidak
+        // diinterpretasi sebagai markdown.
+        const textEl = document.createElement('div');
+        textEl.className = 'bubble-text';
+        textEl.textContent = text;
+        bubble.appendChild(textEl);
+      }
+    } else {
+      bubble.classList.add('rendered-md');
+      bubble.innerHTML = renderMessageContent(text);
+    }
+
+    row.appendChild(bubble);
+    chatLog.appendChild(row);
+    scrollToBottom();
+
+    return bubble;
+  }
+
+  function addTypingBubble() {
+    hideEmptyState();
+
+    const row = document.createElement('div');
+    row.className = 'row ai';
+    row.id = 'typingRow';
+
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.innerHTML = '<span class="typing"><span></span><span></span><span></span></span>';
+
+    row.appendChild(bubble);
+    chatLog.appendChild(row);
+    scrollToBottom();
+  }
+
+  function removeTypingBubble() {
+    const row = document.getElementById('typingRow');
+    if (row) row.remove();
+  }
+
+  function autoGrow() {
+    messageInput.style.height = 'auto';
+    messageInput.style.height = Math.min(messageInput.scrollHeight, 140) + 'px';
+  }
+
+  messageInput.addEventListener('input', autoGrow);
+
+  messageInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      if (!isEnterToSendEnabled()) return; // Enter = baris baru (lihat Pengaturan > Chat)
+      event.preventDefault();
+      chatForm.requestSubmit();
+    }
+  });
+
+  // ============================================
+  // SIDEBAR: daftar percakapan
+  // ============================================
+
+  function buildConvItem(convo) {
+    const wrap = document.createElement('div');
+    wrap.className = 'conv-item-wrap';
+
+    const item = document.createElement('div');
+    item.className = 'conv-item' + (convo.id === currentConversationId ? ' active' : '');
+    item.dataset.id = convo.id;
+
+    if (convo.is_pinned) {
+      const pinMark = document.createElement('span');
+      pinMark.className = 'conv-pin-mark';
+      pinMark.textContent = '📌';
+      pinMark.title = t('pinned_marker_title');
+      item.appendChild(pinMark);
+    }
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'conv-title';
+    titleEl.textContent = convo.title || t('new_conversation_default');
+    item.appendChild(titleEl);
+
+    const actions = document.createElement('div');
+    actions.className = 'conv-actions';
+
+    const menuBtn = document.createElement('div');
+    menuBtn.className = 'conv-menu-btn';
+    menuBtn.textContent = '⋯';
+    menuBtn.title = t('conv_options_title');
+    actions.appendChild(menuBtn);
+
+    const menu = document.createElement('div');
+    menu.className = 'conv-menu';
+
+    const pinItem = document.createElement('div');
+    pinItem.className = 'conv-menu-item';
+    pinItem.textContent = convo.is_pinned ? t('unpin_action') : t('pin_action');
+    pinItem.addEventListener('click', (event) => {
+      event.stopPropagation();
+      closeAllConvMenus();
+      togglePinConversation(convo.id, !convo.is_pinned);
+    });
+
+    const renameItem = document.createElement('div');
+    renameItem.className = 'conv-menu-item';
+    renameItem.textContent = t('rename_action');
+    renameItem.addEventListener('click', (event) => {
+      event.stopPropagation();
+      closeAllConvMenus();
+      startRenameConversation(convo, item, titleEl);
+    });
+
+    const delItem = document.createElement('div');
+    delItem.className = 'conv-menu-item danger';
+    delItem.textContent = t('delete_action');
+    delItem.addEventListener('click', (event) => {
+      event.stopPropagation();
+      closeAllConvMenus();
+      deleteConversation(convo.id);
+    });
+
+    menu.appendChild(pinItem);
+    menu.appendChild(renameItem);
+    menu.appendChild(delItem);
+
+    menuBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const isOpen = menu.classList.contains('open');
+      closeAllConvMenus();
+      if (!isOpen) {
+        menu.classList.add('open');
+        item.classList.add('menu-open');
+      }
+    });
+
+    actions.appendChild(menu);
+    item.appendChild(actions);
+
+    item.addEventListener('click', () => openConversation(convo.id));
+
+    wrap.appendChild(item);
+    return wrap;
+  }
+
+  function closeAllConvMenus() {
+    convList.querySelectorAll('.conv-menu.open').forEach((el) => el.classList.remove('open'));
+    convList.querySelectorAll('.conv-item.menu-open').forEach((el) => el.classList.remove('menu-open'));
+  }
+
+  document.addEventListener('click', closeAllConvMenus);
+
+  function renderConvList() {
+    convList.innerHTML = '';
+
+    if (conversationsCache.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'conv-empty';
+      empty.textContent = t('no_conversations');
+      convList.appendChild(empty);
+      return;
+    }
+
+    const pinned = conversationsCache.filter((c) => c.is_pinned);
+    const unpinned = conversationsCache.filter((c) => !c.is_pinned);
+
+    if (pinned.length > 0) {
+      const label = document.createElement('div');
+      label.className = 'conv-section-label';
+      label.textContent = t('pinned_section_label');
+      convList.appendChild(label);
+
+      for (const convo of pinned) {
+        convList.appendChild(buildConvItem(convo));
+      }
+    }
+
+    if (unpinned.length > 0) {
+      const label = document.createElement('div');
+      label.className = 'conv-section-label';
+      label.textContent = t('section_chats');
+      convList.appendChild(label);
+
+      for (const convo of unpinned) {
+        convList.appendChild(buildConvItem(convo));
+      }
+    }
+  }
+
+  async function loadConversations() {
+    try {
+      const res = await fetch('/api/conversations?mode=chat');
+      const data = await res.json();
+      conversationsCache = data.conversations || [];
+      renderConvList();
+      updateGoalButtonState();
+    } catch (err) {
+      convList.innerHTML = `<div class="conv-empty">${escapeHtml(t('load_history_failed'))}</div>`;
+    }
+  }
+
+  // ============================================
+  // MODAL KONFIRMASI CUSTOM (pengganti confirm() bawaan browser)
+  // ============================================
+  //
+  // showConfirmModal({...}) mengembalikan Promise<boolean> --
+  // resolve(true) kalau user klik tombol OK/danger, resolve(false)
+  // kalau klik Batal / klik di luar modal / tekan Escape. Dipakai
+  // sebagai pengganti langsung untuk pola lama:
+  //   if (!confirm(pesan)) return;
+  // menjadi:
+  //   if (!(await showConfirmModal({ message: pesan }))) return;
+
+  const confirmModalOverlay   = document.getElementById('confirmModalOverlay');
+  const confirmModalIcon      = document.getElementById('confirmModalIcon');
+  const confirmModalTitle     = document.getElementById('confirmModalTitle');
+  const confirmModalMessage   = document.getElementById('confirmModalMessage');
+  const confirmModalOkBtn     = document.getElementById('confirmModalOkBtn');
+  const confirmModalCancelBtn = document.getElementById('confirmModalCancelBtn');
+
+  let confirmModalResolver = null;
+
+  function closeConfirmModal(result) {
+    if (!confirmModalOverlay) return;
+    confirmModalOverlay.classList.remove('open');
+    if (confirmModalResolver) {
+      const resolve = confirmModalResolver;
+      confirmModalResolver = null;
+      resolve(result);
+    }
+  }
+
+  function showConfirmModal({ title, message, okLabel, danger = true } = {}) {
+    return new Promise((resolve) => {
+      if (!confirmModalOverlay) { resolve(window.confirm(message || '')); return; }
+
+      confirmModalResolver = resolve;
+
+      confirmModalTitle.textContent = title || (danger ? 'Hapus?' : 'Konfirmasi');
+      confirmModalMessage.textContent = message || 'Apakah kamu yakin?';
+      confirmModalOkBtn.textContent = okLabel || (danger ? 'Hapus' : 'OK');
+
+      confirmModalIcon.textContent = danger ? '\u{1F5D1}\u{FE0F}' : '\u2753';
+      confirmModalIcon.className = 'confirm-modal-icon ' + (danger ? 'danger' : 'neutral');
+      confirmModalOkBtn.className = danger ? 'confirm-danger' : '';
+
+      confirmModalOverlay.classList.add('open');
+      confirmModalOkBtn.focus();
+    });
+  }
+
+  if (confirmModalOkBtn) confirmModalOkBtn.addEventListener('click', () => closeConfirmModal(true));
+  if (confirmModalCancelBtn) confirmModalCancelBtn.addEventListener('click', () => closeConfirmModal(false));
+  if (confirmModalOverlay) {
+    confirmModalOverlay.addEventListener('click', (event) => {
+      if (event.target === confirmModalOverlay) closeConfirmModal(false);
+    });
+  }
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && confirmModalOverlay && confirmModalOverlay.classList.contains('open')) {
+      closeConfirmModal(false);
+    }
+  });
+
+  // ============================================
+  // TUJUAN PERCAKAPAN (MISSION GOAL)
+  // ============================================
+
+  const goalBtn = document.getElementById('goalBtn');
+  const goalBtnLabel = document.getElementById('goalBtnLabel');
+  const goalModalOverlay = document.getElementById('goalModalOverlay');
+  const goalTextarea = document.getElementById('goalTextarea');
+  const goalSaveBtn = document.getElementById('goalSaveBtn');
+  const goalClearBtn = document.getElementById('goalClearBtn');
+  const goalCancelBtn = document.getElementById('goalCancelBtn');
+
+  function getCurrentConvoGoal() {
+    if (!currentConversationId) return '';
+    const convo = conversationsCache.find((c) => c.id === currentConversationId);
+    return (convo && convo.goal) || '';
+  }
+
+  function updateGoalButtonState() {
+    const goal = getCurrentConvoGoal();
+    goalBtn.classList.toggle('has-goal', !!goal);
+    goalBtnLabel.textContent = goal ? 'Tujuan Aktif' : 'Tujuan';
+  }
+
+  function openGoalModal() {
+    if (!currentConversationId) {
+      alert('Mulai atau pilih percakapan dulu sebelum mengatur tujuan.');
+      return;
+    }
+    goalTextarea.value = getCurrentConvoGoal();
+    goalModalOverlay.hidden = false;
+    goalTextarea.focus();
+  }
+
+  function closeGoalModal() {
+    goalModalOverlay.hidden = true;
+  }
+
+  async function saveGoal(newGoal) {
+    if (!currentConversationId) return;
+
+    try {
+      const res = await fetch(`/api/conversations/${currentConversationId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ goal: newGoal })
+      });
+      if (!res.ok) throw new Error('gagal simpan tujuan');
+
+      const convo = conversationsCache.find((c) => c.id === currentConversationId);
+      if (convo) convo.goal = newGoal || null;
+
+      updateGoalButtonState();
+      closeGoalModal();
+    } catch (err) {
+      alert('Gagal menyimpan tujuan. Coba lagi.');
+    }
+  }
+
+  if (goalBtn) {
+    goalBtn.addEventListener('click', openGoalModal);
+    goalCancelBtn.addEventListener('click', closeGoalModal);
+    goalSaveBtn.addEventListener('click', () => saveGoal(goalTextarea.value.trim()));
+    goalClearBtn.addEventListener('click', () => saveGoal(''));
+    goalModalOverlay.addEventListener('click', (event) => {
+      if (event.target === goalModalOverlay) closeGoalModal();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !goalModalOverlay.hidden) closeGoalModal();
+    });
+  }
+
+  async function togglePinConversation(conversationId, pin) {
+    const convo = conversationsCache.find((c) => c.id === conversationId);
+    if (convo) convo.is_pinned = pin; // optimistic update
+    renderConvList();
+
+    try {
+      const res = await fetch(`/api/conversations/${conversationId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_pinned: pin })
+      });
+      if (!res.ok) throw new Error('gagal update pin');
+    } catch (err) {
+      // gagal di server, sinkronkan ulang dari sumber data
+    }
+
+    await loadConversations();
+  }
+
+  function startRenameConversation(convo, itemEl, titleEl) {
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'conv-title-input';
+    input.value = convo.title || t('new_conversation_default');
+
+    titleEl.replaceWith(input);
+    input.focus();
+    input.select();
+
+    let done = false;
+
+    const commit = async () => {
+      if (done) return;
+      done = true;
+
+      const newTitle = input.value.trim();
+      input.replaceWith(titleEl);
+
+      if (!newTitle || newTitle === convo.title) return;
+
+      titleEl.textContent = newTitle;
+      convo.title = newTitle; // optimistic update
+
+      try {
+        const res = await fetch(`/api/conversations/${convo.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: newTitle })
+        });
+        if (!res.ok) throw new Error('gagal rename');
+      } catch (err) {
+        await loadConversations();
+      }
+    };
+
+    const cancel = () => {
+      if (done) return;
+      done = true;
+      input.replaceWith(titleEl);
+    };
+
+    input.addEventListener('click', (event) => event.stopPropagation());
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        commit();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        cancel();
+      }
+    });
+    input.addEventListener('blur', commit);
+  }
+
+  // ============================================
+  // SIDEBAR MOBILE: buka/tutup
+  // ============================================
+
+  const sidebarEl         = document.querySelector('.sidebar');
+  const sidebarToggleBtn  = document.getElementById('sidebarToggleBtn');
+  const sidebarBackdrop   = document.getElementById('sidebarBackdrop');
+
+  function openSidebar() {
+    if (!sidebarEl) return;
+    sidebarEl.classList.add('open');
+    if (sidebarBackdrop) sidebarBackdrop.classList.add('open');
+  }
+
+  function closeSidebar() {
+    if (!sidebarEl) return;
+    sidebarEl.classList.remove('open');
+    if (sidebarBackdrop) sidebarBackdrop.classList.remove('open');
+  }
+
+  function toggleSidebar() {
+    if (!sidebarEl) return;
+    sidebarEl.classList.contains('open') ? closeSidebar() : openSidebar();
+  }
+
+  function closeSidebarOnMobile() {
+    if (window.matchMedia('(max-width: 780px)').matches) closeSidebar();
+  }
+
+  if (sidebarToggleBtn) sidebarToggleBtn.addEventListener('click', toggleSidebar);
+  if (sidebarBackdrop) sidebarBackdrop.addEventListener('click', closeSidebar);
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeSidebar();
+  });
+
+  window.addEventListener('resize', () => {
+    if (!window.matchMedia('(max-width: 780px)').matches) closeSidebar();
+  });
+
+  async function openConversation(conversationId) {
+    currentConversationId = conversationId;
+    renderConvList();
+    updateGoalButtonState();
+    closeSidebarOnMobile();
+
+    chatLog.innerHTML = `<div class="conv-empty" style="margin:auto;">${escapeHtml(t('loading_messages'))}</div>`;
+
+    try {
+      const res = await fetch(`/api/conversations/${conversationId}/messages`);
+      const data = await res.json();
+
+      chatLog.innerHTML = '';
+
+      if (!data.messages || data.messages.length === 0) {
+        showEmptyState();
+      } else {
+        for (const msg of data.messages) {
+          addBubble(msg.content, msg.role === 'user' ? 'me' : 'ai', false, msg.image_url);
+        }
+      }
+    } catch (err) {
+      chatLog.innerHTML = '';
+      addBubble(t('load_conv_failed'), 'ai', true);
+    }
+
+    messageInput.focus();
+  }
+
+  async function deleteConversation(conversationId) {
+    const ok = await showConfirmModal({
+      title: 'Hapus Percakapan?',
+      message: t('confirm_delete_conv'),
+      okLabel: 'Hapus',
+      danger: true,
+    });
+    if (!ok) return;
+
+    try {
+      await fetch(`/api/conversations/${conversationId}`, { method: 'DELETE' });
+    } catch (err) {
+      // abaikan, list akan tetap di-refresh
+    }
+
+    if (currentConversationId === conversationId) {
+      currentConversationId = null;
+      showEmptyState();
+      updateGoalButtonState();
+    }
+
+    await loadConversations();
+  }
+
+  newChatBtn.addEventListener('click', () => {
+    currentConversationId = null;
+    showEmptyState();
+    renderConvList();
+    updateGoalButtonState();
+    messageInput.focus();
+    closeSidebarOnMobile();
+  });
+
+  // ============================================
+  // KIRIM PESAN
+  // ============================================
+
+  chatForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+
+    const message = messageInput.value.trim();
+    const fileToSend = pendingFile;
+
+    if (!message && !fileToSend) return;
+
+    const fileIsImage = fileToSend && IMAGE_EXTENSIONS.includes(getExtension(fileToSend.name));
+
+    // URL terpisah khusus untuk ditampilkan permanen di bubble chat --
+    // sengaja BUKAN pendingFileObjectUrl (punya preview kotak lampiran),
+    // karena itu akan di-revoke oleh clearAttachmentPreview() di bawah.
+    const bubbleImageUrl = fileIsImage ? URL.createObjectURL(fileToSend) : null;
+
+    // Untuk gambar, thumbnail-nya sendiri sudah menunjukkan lampiran --
+    // tidak perlu ditambah baris nama file lagi. Untuk dokumen (PDF/DOCX/dst)
+    // yang tidak ada thumbnail-nya, tetap tampilkan nama filenya sebagai teks.
+    const bubbleText = (fileToSend && !fileIsImage)
+      ? `${message}${message ? '\n\n' : ''}\u{1F4CE} ${fileToSend.name}`
+      : message;
+
+    addBubble(bubbleText, 'me', false, bubbleImageUrl);
+
+    messageInput.value = '';
+    autoGrow();
+
+    clearAttachmentPreview();
+
+    sendBtn.disabled = true;
+    messageInput.disabled = true;
+    attachBtn.disabled = true;
+    addTypingBubble();
+
+    try {
+      let res;
+
+      if (fileToSend) {
+        const formData = new FormData();
+        formData.append('message', message);
+        formData.append('conversation_id', currentConversationId || '');
+        formData.append('mode', 'chat');
+        formData.append('language', currentLang);
+        formData.append('file', fileToSend);
+
+        res = await fetch('/api/chat', {
+          method: 'POST',
+          body: formData
+        });
+      } else {
+        res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message,
+            conversation_id: currentConversationId,
+            mode: 'chat',
+            language: currentLang
+          })
+        });
+      }
+
+      const data = await res.json();
+
+      removeTypingBubble();
+
+      if (!res.ok) {
+        addBubble(data.error || t('generic_error'), 'ai', true);
+        statusDot.classList.add('offline');
+        setStatus('status_error');
+      } else {
+        addBubble(data.response, 'ai');
+        statusDot.classList.remove('offline');
+        setStatus('status_ready');
+        updateTokenUsage(data.usage);
+
+        const isNewConversation = currentConversationId !== data.conversation_id;
+        currentConversationId = data.conversation_id;
+
+        await loadConversations();
+
+        if (isNewConversation) {
+          renderConvList();
+        }
+      }
+
+    } catch (err) {
+      removeTypingBubble();
+      addBubble(
+        t('connection_error'),
+        'ai',
+        true
+      );
+      statusDot.classList.add('offline');
+      setStatus('status_disconnected');
+    }
+
+    sendBtn.disabled = false;
+    messageInput.disabled = false;
+    attachBtn.disabled = false;
+    messageInput.focus();
+  });
+
+  loadConversations();
+  refreshTokenUsage();
+  messageInput.focus();
+
+  // ============================================
+  // SIDEBAR: menu akun (klik nama/logo bawah)
+  // ============================================
+
+  const accountTrigger = document.getElementById('accountTrigger');
+  const accountMenu     = document.getElementById('accountMenu');
+
+  if (accountTrigger && accountMenu) {
+    accountTrigger.addEventListener('click', (event) => {
+      event.stopPropagation();
+      accountMenu.classList.toggle('open');
+    });
+
+    accountMenu.addEventListener('click', (event) => event.stopPropagation());
+
+    document.addEventListener('click', () => {
+      accountMenu.classList.remove('open');
+    });
+
+    const accountMenuSettings = document.getElementById('accountMenuSettings');
+    const accountMenuLanguage = document.getElementById('accountMenuLanguage');
+    const accountMenuAbout    = document.getElementById('accountMenuAbout');
+
+    if (accountMenuSettings) accountMenuSettings.addEventListener('click', () => {
+      accountMenu.classList.remove('open');
+      openSettingsModal();
+    });
+    if (accountMenuLanguage) accountMenuLanguage.addEventListener('click', () => {
+      accountMenu.classList.remove('open');
+      openLangModal();
+    });
+    if (accountMenuAbout) accountMenuAbout.addEventListener('click', () => {
+      accountMenu.classList.remove('open');
+      openAboutModal();
+    });
+  }
+
+  // ============================================
+  // MODAL: Choose your language
+  // ============================================
+
+  const LANGUAGES = [
+    { code: 'en-US', native: 'English (United States)', english: 'English (United States)' },
+    { code: 'fr-FR', native: 'Français (France)',        english: 'French (France)' },
+    { code: 'de-DE', native: 'Deutsch (Deutschland)',    english: 'German (Germany)' },
+    { code: 'hi-IN', native: 'हिन्दी (भारत)',              english: 'Hindi (India)' },
+    { code: 'id-ID', native: 'Indonesia (Indonesia)',    english: 'Indonesian (Indonesia)' },
+    { code: 'it-IT', native: 'Italiano (Italia)',        english: 'Italian (Italy)' },
+    { code: 'ja-JP', native: '日本語 (日本)',              english: 'Japanese (Japan)' },
+    { code: 'ko-KR', native: '한국어(대한민국)',           english: 'Korean (South Korea)' },
+    { code: 'pt-BR', native: 'Português (Brasil)',       english: 'Portuguese (Brazil)' },
+    { code: 'es-419', native: 'Español (Latinoamérica)', english: 'Spanish (Latin America)' },
+    { code: 'es-ES', native: 'Español (España)',         english: 'Spanish (Spain)' },
+  ];
+
+  // NOTE: LANG_STORAGE_KEY, getSelectedLanguage(), t(), dan setLanguage()
+  // sudah didefinisikan di bagian I18N di atas -- dipakai lagi di sini
+  // supaya modal pemilihan bahasa terhubung ke perubahan bahasa aplikasi
+  // yang sesungguhnya.
+
+  const langModalOverlay = document.getElementById('langModalOverlay');
+  const langModalClose   = document.getElementById('langModalClose');
+  const langGrid          = document.getElementById('langGrid');
+
+  function renderLangGrid() {
+    if (!langGrid) return;
+    langGrid.innerHTML = '';
+
+    const selected = getSelectedLanguage();
+
+    for (const lang of LANGUAGES) {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'lang-option' + (lang.code === selected ? ' selected' : '');
+
+      const textWrap = document.createElement('div');
+      textWrap.className = 'lang-option-text';
+
+      const nativeEl = document.createElement('div');
+      nativeEl.className = 'lang-option-native';
+      nativeEl.textContent = lang.native;
+
+      const englishEl = document.createElement('div');
+      englishEl.className = 'lang-option-english';
+      englishEl.textContent = lang.english;
+
+      textWrap.appendChild(nativeEl);
+      textWrap.appendChild(englishEl);
+      option.appendChild(textWrap);
+
+      if (lang.code === selected) {
+        const check = document.createElement('span');
+        check.className = 'lang-option-check';
+        check.textContent = '✓';
+        option.appendChild(check);
+      }
+
+      option.addEventListener('click', () => {
+        setLanguage(lang.code);
+        renderLangGrid();
+        closeLangModal();
+      });
+
+      langGrid.appendChild(option);
+    }
+  }
+
+  function openLangModal() {
+    if (!langModalOverlay) return;
+    renderLangGrid();
+    langModalOverlay.classList.add('open');
+  }
+
+  function closeLangModal() {
+    if (!langModalOverlay) return;
+    langModalOverlay.classList.remove('open');
+  }
+
+  if (langModalOverlay) {
+    langModalOverlay.addEventListener('click', (event) => {
+      if (event.target === langModalOverlay) closeLangModal();
+    });
+  }
+
+  if (langModalClose) {
+    langModalClose.addEventListener('click', closeLangModal);
+  }
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeLangModal();
+  });
+
+  // ============================================
+  // MODAL: About CLAY AI
+  // ============================================
+
+  const aboutModalOverlay = document.getElementById('aboutModalOverlay');
+  const aboutModalClose   = document.getElementById('aboutModalClose');
+
+  function openAboutModal() {
+    if (!aboutModalOverlay) return;
+    aboutModalOverlay.classList.add('open');
+  }
+
+  function closeAboutModal() {
+    if (!aboutModalOverlay) return;
+    aboutModalOverlay.classList.remove('open');
+  }
+
+  if (aboutModalOverlay) {
+    aboutModalOverlay.addEventListener('click', (event) => {
+      if (event.target === aboutModalOverlay) closeAboutModal();
+    });
+  }
+
+  if (aboutModalClose) {
+    aboutModalClose.addEventListener('click', closeAboutModal);
+  }
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeAboutModal();
+  });
+
+  // ============================================
+  // PENGATURAN (Settings)
+  // ============================================
+
+  const THEME_STORAGE_KEY       = 'clay_theme';        // 'dark' | 'light'
+  const TEXT_SIZE_STORAGE_KEY    = 'clay_text_size';     // 'sm' | 'md' | 'lg'
+  const ENTER_TO_SEND_STORAGE_KEY = 'clay_enter_to_send'; // '1' | '0'
+
+  const TEXT_SIZE_PX = { sm: '13px', md: '14.5px', lg: '16.5px' };
+
+  // --- Tema (Light/Dark) ---
+
+  function applyTheme(theme) {
+    if (theme === 'light') {
+      document.documentElement.setAttribute('data-theme', 'light');
+    } else {
+      document.documentElement.removeAttribute('data-theme');
+    }
+    if (settingsThemeToggle) {
+      const isLight = theme === 'light';
+      settingsThemeToggle.classList.toggle('on', isLight);
+      settingsThemeToggle.setAttribute('aria-checked', String(isLight));
+    }
+  }
+
+  function getSavedTheme() {
+    return localStorage.getItem(THEME_STORAGE_KEY) || 'dark';
+  }
+
+  // --- Ukuran teks chat ---
+
+  function applyTextSize(size) {
+    const px = TEXT_SIZE_PX[size] || TEXT_SIZE_PX.md;
+    document.documentElement.style.setProperty('--chat-font-size', px);
+    if (settingsTextSizeGroup) {
+      settingsTextSizeGroup.querySelectorAll('.settings-segmented-option').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.size === size);
+      });
+    }
+  }
+
+  function getSavedTextSize() {
+    return localStorage.getItem(TEXT_SIZE_STORAGE_KEY) || 'md';
+  }
+
+  // --- Kirim pesan dengan Enter ---
+
+  function isEnterToSendEnabled() {
+    const saved = localStorage.getItem(ENTER_TO_SEND_STORAGE_KEY);
+    return saved === null ? true : saved === '1';
+  }
+
+  function applyEnterToSendToggleUI(enabled) {
+    if (!settingsEnterToggle) return;
+    settingsEnterToggle.classList.toggle('on', enabled);
+    settingsEnterToggle.setAttribute('aria-checked', String(enabled));
+  }
+
+  // --- Elemen modal ---
+
+  const settingsModalOverlay    = document.getElementById('settingsModalOverlay');
+  const settingsModalCloseBtn   = document.getElementById('settingsModalCloseBtn');
+  const settingsModalBody       = document.getElementById('settingsModalBody');
+  const settingsNavItems        = document.querySelectorAll('.settings-nav-item');
+  const settingsPanels          = document.querySelectorAll('.settings-panel');
+  const settingsBackBtns        = document.querySelectorAll('[data-back]');
+
+  function showSettingsPanel(panelName) {
+    settingsNavItems.forEach((btn) => btn.classList.toggle('active', btn.dataset.panel === panelName));
+    settingsPanels.forEach((panel) => panel.classList.toggle('active', panel.dataset.panel === panelName));
+    if (settingsModalBody) settingsModalBody.classList.add('mobile-panel-open');
+  }
+
+  settingsNavItems.forEach((btn) => {
+    btn.addEventListener('click', () => showSettingsPanel(btn.dataset.panel));
+  });
+
+  settingsBackBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (settingsModalBody) settingsModalBody.classList.remove('mobile-panel-open');
+    });
+  });
+
+  const settingsAvatarPreview   = document.getElementById('settingsAvatarPreview');
+  const settingsAvatarInput     = document.getElementById('settingsAvatarInput');
+  const settingsAvatarBtn       = document.getElementById('settingsAvatarBtn');
+
+  const settingsNameInput       = document.getElementById('settingsNameInput');
+  const settingsNameSaveBtn     = document.getElementById('settingsNameSaveBtn');
+  const settingsNameMsg         = document.getElementById('settingsNameMsg');
+
+  const settingsThemeToggle     = document.getElementById('settingsThemeToggle');
+  const settingsTextSizeGroup   = document.getElementById('settingsTextSizeGroup');
+  const settingsEnterToggle     = document.getElementById('settingsEnterToggle');
+
+  const settingsExportBtn       = document.getElementById('settingsExportBtn');
+  const settingsDeleteAllBtn    = document.getElementById('settingsDeleteAllBtn');
+
+  function openSettingsModal() {
+    if (!settingsModalOverlay) return;
+    settingsModalOverlay.classList.add('open');
+    showSettingsPanel('profil');
+    if (settingsModalBody) settingsModalBody.classList.remove('mobile-panel-open');
+  }
+
+  function closeSettingsModal() {
+    if (!settingsModalOverlay) return;
+    settingsModalOverlay.classList.remove('open');
+  }
+
+  if (settingsModalOverlay) {
+    settingsModalOverlay.addEventListener('click', (event) => {
+      if (event.target === settingsModalOverlay) closeSettingsModal();
+    });
+  }
+
+  if (settingsModalCloseBtn) {
+    settingsModalCloseBtn.addEventListener('click', closeSettingsModal);
+  }
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeSettingsModal();
+  });
+
+  function showFieldMsg(el, text, ok) {
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'settings-field-msg ' + (ok ? 'ok' : 'error');
+    if (ok) {
+      setTimeout(() => { el.textContent = ''; el.className = 'settings-field-msg'; }, 2500);
+    }
+  }
+
+  // --- Avatar upload ---
+
+  if (settingsAvatarBtn) {
+    settingsAvatarBtn.addEventListener('click', () => settingsAvatarInput.click());
+  }
+
+  if (settingsAvatarInput) {
+    settingsAvatarInput.addEventListener('change', async () => {
+      const file = settingsAvatarInput.files[0];
+      if (!file) return;
+
+      if (file.size > 5 * 1024 * 1024) {
+        alert('Ukuran foto terlalu besar (maks 5MB).');
+        settingsAvatarInput.value = '';
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append('file', file);
+
+      settingsAvatarBtn.disabled = true;
+
+      try {
+        const res = await fetch('/api/settings/avatar', { method: 'POST', body: formData });
+        const data = await res.json();
+
+        if (!res.ok) throw new Error(data.error || 'Gagal mengunggah foto.');
+
+        settingsAvatarPreview.src = data.avatar_url + '?t=' + Date.now();
+
+        // Sinkronkan juga foto di tombol akun sidebar (kalau ada <img>).
+        const sidebarAvatarImg = document.querySelector('#accountTrigger img');
+        if (sidebarAvatarImg) sidebarAvatarImg.src = data.avatar_url + '?t=' + Date.now();
+
+      } catch (error) {
+        alert(error.message || 'Gagal mengunggah foto.');
+      } finally {
+        settingsAvatarBtn.disabled = false;
+        settingsAvatarInput.value = '';
+      }
+    });
+  }
+
+  // --- Nama tampilan ---
+
+  if (settingsNameSaveBtn) {
+    settingsNameSaveBtn.addEventListener('click', async () => {
+      const name = settingsNameInput.value.trim();
+      if (!name) {
+        showFieldMsg(settingsNameMsg, 'Nama tidak boleh kosong.', false);
+        return;
+      }
+
+      settingsNameSaveBtn.disabled = true;
+
+      try {
+        const res = await fetch('/api/settings/profile', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name })
+        });
+        const data = await res.json();
+
+        if (!res.ok) throw new Error(data.error || 'Gagal menyimpan nama.');
+
+        showFieldMsg(settingsNameMsg, t('settings_saved'), true);
+
+        const sidebarNameEl = document.querySelector('.who-name');
+        if (sidebarNameEl) sidebarNameEl.textContent = name;
+
+      } catch (error) {
+        showFieldMsg(settingsNameMsg, error.message, false);
+      } finally {
+        settingsNameSaveBtn.disabled = false;
+      }
+    });
+  }
+
+  // --- Face ID ---
+
+  const settingsFaceReenrollBtn = document.getElementById('settingsFaceReenrollBtn');
+  const settingsLockNowBtn      = document.getElementById('settingsLockNowBtn');
+
+  if (settingsFaceReenrollBtn) {
+    settingsFaceReenrollBtn.addEventListener('click', () => {
+      // Daftar ulang wajah wajib didahului scan wajah yang cocok.
+      window.location.href = '/unlock?next=/enroll&reverify=1';
+    });
+  }
+
+  if (settingsLockNowBtn) {
+    settingsLockNowBtn.addEventListener('click', () => {
+      try { sessionStorage.removeItem('clay_tab_ok'); } catch (e) {}
+      window.location.href = '/lock';
+    });
+  }
+
+  // --- Tema ---
+
+  if (settingsThemeToggle) {
+    settingsThemeToggle.addEventListener('click', () => {
+      const next = getSavedTheme() === 'light' ? 'dark' : 'light';
+      localStorage.setItem(THEME_STORAGE_KEY, next);
+      applyTheme(next);
+    });
+  }
+
+  // --- Ukuran teks ---
+
+  if (settingsTextSizeGroup) {
+    settingsTextSizeGroup.querySelectorAll('.settings-segmented-option').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const size = btn.dataset.size;
+        localStorage.setItem(TEXT_SIZE_STORAGE_KEY, size);
+        applyTextSize(size);
+      });
+    });
+  }
+
+  // --- Enter untuk kirim ---
+
+  if (settingsEnterToggle) {
+    settingsEnterToggle.addEventListener('click', () => {
+      const next = !isEnterToSendEnabled();
+      localStorage.setItem(ENTER_TO_SEND_STORAGE_KEY, next ? '1' : '0');
+      applyEnterToSendToggleUI(next);
+    });
+  }
+
+  // --- Ekspor riwayat percakapan (.txt) ---
+
+  if (settingsExportBtn) {
+    settingsExportBtn.addEventListener('click', async () => {
+      settingsExportBtn.disabled = true;
+
+      try {
+        const listRes = await fetch('/api/conversations');
+        const listData = await listRes.json();
+        const conversations = listData.conversations || [];
+
+        if (conversations.length === 0) {
+          alert(t('settings_export_empty'));
+          return;
+        }
+
+        let output = `CLAY AI -- Riwayat Percakapan\nDiekspor pada: ${new Date().toLocaleString()}\n`;
+        output += '='.repeat(50) + '\n\n';
+
+        for (const convo of conversations) {
+          const msgRes = await fetch(`/api/conversations/${convo.id}/messages`);
+          const msgData = await msgRes.json();
+          const messages = msgData.messages || [];
+
+          output += `### ${convo.title || 'Percakapan'} (${convo.id})\n`;
+          output += '-'.repeat(50) + '\n';
+
+          for (const msg of messages) {
+            const who = msg.role === 'user' ? 'Kamu' : 'CLAY';
+            const when = msg.created_at ? new Date(msg.created_at).toLocaleString() : '';
+            output += `[${when}] ${who}:\n${msg.content}\n\n`;
+          }
+
+          output += '\n';
+        }
+
+        const blob = new Blob([output], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `clay-riwayat-chat-${new Date().toISOString().slice(0, 10)}.txt`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+
+      } catch (error) {
+        alert('Gagal mengekspor riwayat percakapan.');
+      } finally {
+        settingsExportBtn.disabled = false;
+      }
+    });
+  }
+
+  // --- Hapus semua percakapan ---
+
+  if (settingsDeleteAllBtn) {
+    settingsDeleteAllBtn.addEventListener('click', async () => {
+      const ok = await showConfirmModal({
+        title: 'Hapus Semua Percakapan?',
+        message: t('settings_delete_all_confirm'),
+        okLabel: 'Hapus Semua',
+        danger: true,
+      });
+      if (!ok) return;
+
+      settingsDeleteAllBtn.disabled = true;
+
+      try {
+        const res = await fetch('/api/conversations/clear_all', { method: 'POST' });
+        const data = await res.json();
+
+        if (!res.ok) throw new Error(data.error || 'Gagal menghapus percakapan.');
+
+        currentConversationId = null;
+        showEmptyState();
+        await loadConversations();
+        closeSettingsModal();
+
+      } catch (error) {
+        alert(error.message || 'Gagal menghapus percakapan.');
+      } finally {
+        settingsDeleteAllBtn.disabled = false;
+      }
+    });
+  }
+
+  // --- Terapkan preferensi tersimpan saat halaman dimuat ---
+
+  applyTheme(getSavedTheme());
+  applyTextSize(getSavedTextSize());
+  applyEnterToSendToggleUI(isEnterToSendEnabled());
+
+</script>
+
+</body>
+</html>
